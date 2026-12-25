@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git Repository Report</title>
+<style>
+:root { color-scheme: light dark; --bg:#f4f6fb; --surface:#fff; --text:#161e32; --muted:#4e5e79; --border:#d8e0ec; --accent:#254fc7; --grid:#e1e7f2; --c1:#254fc7; --c2:#a33e10; --c3:#007961; --c4:#7d40b5; --c5:#7b6300; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111827; --surface:#1a2539; --text:#eef2f8; --muted:#bdcbe0; --border:#3b4c66; --accent:#a4baff; --grid:#344660; --c1:#a4baff; --c2:#ffb085; --c3:#70dbbf; --c4:#d1a7ff; --c5:#f2d578; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:1rem/1.5 system-ui,sans-serif; }
+main { max-width:1100px; margin:auto; padding:2.5rem 1rem 4rem; }
+header { margin-bottom:1.75rem; }
+.eyebrow { color:var(--accent); font-size:.8rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+h1,h2,h3,p { margin:0; overflow-wrap:anywhere; }
+h1 { font-size:clamp(2rem,5vw,3.4rem); line-height:1.1; margin:.4rem 0 .7rem; }
+h2 { font-size:1.3rem; margin-bottom:.4rem; }
+h3 { font-size:1rem; margin-bottom:.3rem; }
+p + p { margin-top:.55rem; }
+.muted { color:var(--muted); }
+code { font-size:.9em; overflow-wrap:anywhere; }
+section { margin-top:1rem; padding:1.1rem 1.25rem; border:1px solid var(--border); border-radius:14px; background:var(--surface); }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:.65rem; margin:0 0 1rem; }
+.stat { display:flex; flex-direction:column; padding:.75rem .9rem; border-radius:10px; background:var(--bg); }
+.stat dt { color:var(--muted); font-size:.86rem; }
+.stat dd { order:-1; margin:0; font-size:1.55rem; font-weight:720; font-variant-numeric:tabular-nums; }
+label { font-weight:650; }
+select { max-width:100%; min-width:7rem; margin:.25rem .7rem .25rem .3rem; padding:.32rem; font:inherit; border:1px solid var(--border); border-radius:5px; background:var(--surface); color:var(--text); }
+.controls { margin-top:.8rem; }
+.plot { overflow-x:auto; }
+.plot svg { display:block; width:100%; min-width:420px; height:auto; margin:0 auto; }
+.plot svg text { fill:var(--muted); font:13px system-ui,sans-serif; }
+.plot svg .grid { stroke:var(--grid); stroke-width:1; }
+.legend { display:flex; flex-wrap:wrap; gap:.3rem 1rem; list-style:none; padding:0; margin:.3rem 0 .55rem; color:var(--muted); }
+.legend span { display:inline-block; width:.9rem; height:.25rem; margin:0 .35rem .2rem 0; border-radius:2px; background:var(--key); }
+.table-wrap { overflow:auto; max-height:27rem; margin:.55rem 0; }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:.9rem; }
+th,td { padding:.4rem .55rem; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+thead th { position:sticky; top:0; background:var(--surface); }
+td.number { text-align:right; font-variant-numeric:tabular-nums; }
+summary { cursor:pointer; font-weight:650; }
+details { margin-top:.65rem; }
+a { color:var(--accent); }
+.warning { padding:.55rem .75rem; border-left:3px solid var(--c2); margin-top:.7rem; background:var(--bg); }
+.project-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin-top:.75rem; }
+.project-grid ul { padding-left:1.05rem; margin:0; font-size:.88rem; }
+@media print { main { padding:0; } section { break-inside:avoid; } .table-wrap { max-height:none; } .plot { overflow:visible; } }
+</style>
+</head>
+<body>
+<main>
+<noscript><p class="warning">Enable JavaScript in your browser to view this offline report.</p></noscript>
+<header><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
+<section aria-labelledby="overview"><h2 id="overview">At a glance</h2><dl class="stats" id="repo-stats"></dl><p id="coverage" class="muted"></p></section>
+<section aria-labelledby="project-heading"><h2 id="project-heading">Project types</h2><p class="muted">Inferred from files in the latest snapshot. A repository can match more than one type.</p><div id="projects" class="project-grid"></div></section>
+<section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">End-of-period snapshots on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
+<section aria-labelledby="types-heading"><h2 id="types-heading">File types over time</h2><p class="muted">Choose any type found in a snapshot, including types no longer present at the tip.</p><div class="controls"><label for="type-select">Type</label><select id="type-select"></select><label for="type-metric">Metric</label><select id="type-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="type-chart"></div><details><summary>All types in the latest snapshot</summary><div id="type-table"></div></details><details><summary>Period values for selected type</summary><div id="type-history"></div></details></section>
+<section aria-labelledby="activity-heading"><h2 id="activity-heading">Commit activity</h2><p class="muted">Includes all commits reachable from the selected ref. Authors are grouped by email after Git applies <code>.mailmap</code>.</p><div class="controls"><label for="activity-metric">Metric</label><select id="activity-metric"><option value="commits">Commits and merge commits</option><option value="contributors">Active contributors</option></select></div><div id="activity-chart"></div><details open><summary id="author-summary">Contributors</summary><div id="authors"></div></details></section>
+<section aria-labelledby="pr-heading"><h2 id="pr-heading">Pull requests</h2><div id="prs"></div></section>
+<section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot and activity data</summary><div id="period-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Periods use UTC committer dates and calendar boundaries (weeks start Monday). The first and last periods can be partial. A snapshot takes the furthest commit along the first-parent chain dated before the next period starts. Periods before any qualifying snapshot show a gap; periods without a change carry the last snapshot forward.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
+</main>
+<script type="application/json" id="report-data">__REPO_REPORT_DATA__</script>
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('report-data').textContent);
+const byId = id => document.getElementById(id);
+const points = data.snapshots;
+const latest = points[points.length - 1];
+const formatter = new Intl.NumberFormat();
+const fmt = value => value == null ? '—' : formatter.format(value);
+const colors = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)'];
+const dashes = ['none', '6 4', '2 4', '9 3 2 3', '4 2'];
+function el(tag, value, parent) {
+  const node = document.createElement(tag);
+  if (value != null) node.textContent = value;
+  if (parent) parent.append(node);
+  return node;
+}
+function svgEl(tag, attrs, parent) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k,v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.append(node);
+  return node;
+}
+function text(id, value) { byId(id).textContent = value; }
+function stats(root, values) {
+  for (const [label, value] of values) {
+    const item = el('div', null, root); item.className = 'stat';
+    el('dt', label, item); el('dd', fmt(value), item);
+  }
+}
+function table(root, headings, rows) {
+  root.replaceChildren();
+  if (!rows.length) { el('p', 'No data available.', root).className = 'muted'; return; }
+  const wrap = el('div', null, root); wrap.className = 'table-wrap';
+  // The scroll region has a label and remains usable without a mouse.
+  wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', headings.join(', '));
+  const t = el('table', null, wrap);
+  const header = el('tr', null, el('thead', null, t));
+  for (const heading of headings) el('th', heading, header).scope = 'col';
+  const body = el('tbody', null, t);
+  for (const row of rows) {
+    const tr = el('tr', null, body);
+    for (const value of row) {
+      const td = el('td', null, tr);
+      if (value instanceof Node) td.append(value);
+      else if (typeof value === 'number') { td.textContent = fmt(value); td.className = 'number'; }
+      else td.textContent = value ?? '—';
+    }
+  }
+}
+function graph(root, labels, series, description) {
+  root.replaceChildren();
+  if (!labels.length || !series.some(s => s.values.some(v => v != null))) {
+    el('p', 'No data available.', root).className = 'muted'; return;
+  }
+  const legend = el('ul', null, root); legend.className = 'legend';
+  series.forEach((s,i) => {
+    const li = el('li', null, legend); const key = el('span', null, li);
+    key.style.setProperty('--key', colors[i]); key.setAttribute('aria-hidden', 'true'); li.append(s.label);
+  });
+  const plot = el('div', null, root); plot.className = 'plot';
+  const svg = svgEl('svg', {viewBox:'0 0 900 252',role:'img','aria-label':description}, plot);
+  svgEl('title', {}, svg).textContent = description;
+  const left = 75, top = 14, width = 805, height = 201, bottom = top + height;
+  let max = 0;
+  for (const s of series) for (const v of s.values) if (v != null) max = Math.max(max, v);
+  const rawStep = Math.max(1, max / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1,2,2.5,5,10].map(v => v * magnitude).find(v => v >= rawStep && Number.isInteger(v));
+  const maxY = Math.max(step, Math.ceil(max / step) * step);
+  const x = i => left + (labels.length === 1 ? width / 2 : i / (labels.length - 1) * width);
+  const y = v => bottom - v / maxY * height;
+  const axes = svgEl('g', {'aria-hidden':'true'}, svg);
+  for (let tick = 0; tick <= maxY; tick += step) {
+    svgEl('line', {x1:left,y1:y(tick),x2:left+width,y2:y(tick),class:'grid'}, axes);
+    const tickText = new Intl.NumberFormat(undefined, {notation:tick >= 1e5 ? 'compact' : 'standard'}).format(tick);
+    svgEl('text', {x:left-8,y:y(tick)+4,'text-anchor':'end'}, axes).textContent = tickText;
+  }
+  const labelCount = Math.min(7, labels.length);
+  for (let j = 0; j < labelCount; j++) {
+    const i = labelCount === 1 ? 0 : Math.round(j * (labels.length - 1) / (labelCount - 1));
+    const anchor = labelCount === 1 ? 'middle' : j === 0 ? 'start' : j === labelCount - 1 ? 'end' : 'middle';
+    svgEl('text', {x:x(i),y:bottom+24,'text-anchor':anchor}, axes).textContent = labels[i];
+  }
+  series.forEach((s,index) => {
+    const group = svgEl('g', {stroke:colors[index],fill:colors[index]}, svg);
+    let path = '', prior = false;
+    s.values.forEach((v,i) => {
+      if (v == null) { prior = false; return; }
+      path += `${prior ? 'L' : 'M'}${x(i).toFixed(2)},${y(v).toFixed(2)} `;
+      prior = true;
+    });
+    svgEl('path', {d:path,fill:'none','stroke-width':2.5,'stroke-dasharray':dashes[index]}, group);
+    s.values.forEach((v,i) => {
+      if (v == null) return;
+      const radius = labels.length <= 120 || (s.values[i - 1] == null && s.values[i + 1] == null) ? 2.8 : 1;
+      const marker = svgEl('circle', {cx:x(i),cy:y(v),r:radius}, group);
+      svgEl('title', {}, marker).textContent = `${labels[i]} · ${s.label}: ${fmt(v)}`;
+    });
+  });
+}
+
+text('name', data.name);
+document.title = `${data.name} · Git repository report`;
+text('scope', `${data.ref} @ ${data.head.slice(0,12)} · ${data.first} to ${data.last} (UTC) · ${data.mode} periods`);
+if (data.shallow) {
+  text('shallow', 'This is a shallow clone. Metrics exclude history outside the shallow boundary.');
+  byId('shallow').hidden = false;
+}
+stats(byId('repo-stats'), [['Tracked files',latest.files],['Source lines',latest.source_lines],['All text lines',latest.lines],['Commits',data.commits],['Merge commits',data.merges],['Contributors',data.contributors]]);
+text('coverage', `${fmt(latest.binary)} binary and ${fmt(latest.oversized)} large non-binary files excluded from line counts (limit: ${data.max_blob_mib} MiB). ${fmt(latest.symlinks)} symlinks and ${fmt(latest.submodules)} submodules excluded from file and line counts.`);
+const projects = byId('projects');
+if (!data.projects.length) el('p', 'No recognized application project markers found.', projects);
+for (const project of data.projects) {
+  const item = el('div', null, projects);
+  el('h3', project.kind, item);
+  const list = el('ul', null, item);
+  for (const evidence of project.evidence) el('li', evidence, list);
+}
+
+const labels = points.map(p => p.label);
+function buildSize() {
+  const files = byId('size-metric').value === 'files';
+  const series = files ? [{label:'Tracked files',values:points.map(p => p.files)}]
+    : [{label:'All text lines',values:points.map(p => p.lines)},{label:'Source lines',values:points.map(p => p.source_lines)}];
+  graph(byId('size-chart'), labels, series, `${data.mode} repository size`);
+}
+const typeSelect = byId('type-select');
+if (data.types.length) el('option', 'Compare top 5 types', typeSelect).value = '';
+for (const kind of data.types) { const choice = el('option', kind, typeSelect); choice.value = kind; }
+if (!data.types.length) {
+  typeSelect.disabled = true; byId('type-metric').disabled = true;
+  el('option', 'No regular files', typeSelect);
+}
+function buildType() {
+  const metric = byId('type-metric').value;
+  const kind = typeSelect.value;
+  const valueFor = (p, type) => p.types ? p.types[type]?.[metric] ?? 0 : null;
+  const types = !data.types.length ? [] : kind ? [kind] : [...data.types].sort(
+    (a,b) => valueFor(latest,b) - valueFor(latest,a)).slice(0,5);
+  const series = types.map(type => ({label:type, values:points.map(p => valueFor(p,type))}));
+  graph(byId('type-chart'), labels, series, `${data.mode} ${metric} by file type`);
+  table(byId('type-history'), ['Period', ...types], series.length ? points.map((p,i) => [p.label, ...series.map(s => s.values[i])]) : []);
+}
+function buildActivity() {
+  const contributors = byId('activity-metric').value === 'contributors';
+  const series = contributors ? [{label:'Active contributors',values:points.map(p => p.contributors)}]
+    : [{label:'Commits',values:points.map(p => p.commits)},{label:'Merge commits',values:points.map(p => p.merges)}];
+  graph(byId('activity-chart'), labels, series, `${data.mode} Git activity`);
+}
+byId('size-metric').addEventListener('change', buildSize);
+byId('type-metric').addEventListener('change', buildType);
+typeSelect.addEventListener('change', buildType);
+byId('activity-metric').addEventListener('change', buildActivity);
+buildSize(); buildType(); buildActivity();
+table(byId('type-table'), ['Type','Tracked files','Physical lines'], data.types.filter(kind => latest.types[kind]).map(kind => [kind, latest.types[kind].files, latest.types[kind].lines]));
+text('author-summary', `${fmt(data.contributors)} contributors`);
+table(byId('authors'), ['Author','Commits'], data.authors.map(author => [author.name, author.commits]));
+table(byId('period-table'), ['Period','Snapshot','Files','Source lines','All text lines','Commits','Merges','Active contributors'],
+      points.map(p => [p.label, p.snapshot ? `${p.snapshot.slice(0,12)} · ${p.snapshot_date}` : null, p.files, p.source_lines, p.lines, p.commits, p.merges, p.contributors]));
+
+const pr = data.pull_requests, prRoot = byId('prs');
+if (!pr) el('p', data.pr_note || 'Not requested. Run with --github-prs to fetch GitHub pull requests.', prRoot).className = 'muted';
+else {
+  el('p', `${pr.host} · ${pr.repo} · All PRs visible to GitHub CLI credentials, not just those targeting the selected ref.`, prRoot).className = 'muted';
+  const prStats = el('dl', null, prRoot); prStats.className = 'stats';
+  stats(prStats, [['Pull requests',pr.total],['Merged',pr.merged],['Open',pr.open]]);
+  graph(el('div', null, prRoot), pr.points.map(p => p.label), [
+    {label:'Opened',values:pr.points.map(p => p.opened)},{label:'Merged',values:pr.points.map(p => p.merged)}], `${data.mode} GitHub pull request activity`);
+  const detail = el('details', null, prRoot); el('summary', '10 most recently opened pull requests', detail);
+  table(el('div', null, detail), ['Pull request','State','Opened (UTC)'], pr.recent.map(row => {
+    const a = el('a', `#${row.number} ${row.title}`);
+    a.href = 'https://' + pr.host + '/' + pr.repo.split('/').map(encodeURIComponent).join('/') + '/pull/' + encodeURIComponent(row.number);
+    return [a, row.state, row.opened];
+  }));
+}
+</script>
+</body>
+</html>
