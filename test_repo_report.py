@@ -232,6 +232,69 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(output.read_text(encoding="utf-8"), page)
         command(*argv, "--force")
 
+    def test_batch_cli_writes_linked_reports_and_aligns_different_histories(self):
+        self.history()
+        original = self.repo
+        self.repo = self.root / "nested" / original.name
+        self.repo.mkdir(parents=True)
+        self.git("init", "-qb", "main")
+        self.git("config", "user.name", "Other Author")
+        self.git("config", "user.email", "other@example.test")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.hooksPath", str(self.root / "no-hooks"))
+        self.put("other.go", "package main\n")
+        self.commit("2024-04-04T05:30:00Z", "First Go file")
+        self.put("other.go", "package main\n\nfunc main() {}\n")
+        self.commit("2024-08-03T05:30:00Z", "Go entrypoint")
+        output = self.root / "reports"
+        argv = [sys.executable, str(Path(rr.__file__).resolve()), str(original),
+                "--output-dir", str(output), str(self.repo)]
+        command(*argv)
+
+        def load(filename):
+            page = (output / filename).read_text(encoding="utf-8")
+            return json.loads(re.search(r'<script type="application/json" id="report-data">(.*?)</script>', page).group(1))
+
+        index = load("comparison.html")
+        self.assertEqual(index["mode"], "monthly")
+        self.assertEqual(index["labels"], [f"2024-{i:02}" for i in range(1, 9)])
+        one, two = index["repositories"]
+        self.assertEqual([repo["file"] for repo in (one, two)], ["local-repo.html", "local-repo-2.html"])
+        self.assertEqual(two["label"], "local-repo (2)")
+        self.assertEqual(one["snapshots"]["2024-04"]["commits"], 0)
+        self.assertEqual(two["snapshots"]["2024-05"]["types"]["Go"]["lines"], 1)
+        self.assertEqual(two["source_lines"], 3)
+        self.assertNotIn("2024-06", one["snapshots"])
+        self.assertNotIn("2024-03", two["snapshots"])
+        self.assertIn("Ruby", index["types"])
+        self.assertIn("Go", index["types"])
+        for repo in (one, two):
+            detail = load(repo["file"])
+            self.assertEqual(detail["comparison"], "comparison.html")
+            self.assertEqual(detail["mode"], index["mode"])
+            self.assertEqual(detail["head"], repo["head"])
+        refused = subprocess.run(argv, capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Output already exists", refused.stderr)
+        self.assertEqual(load("comparison.html"), index)
+        command(*argv, "--force", "-g", "quarterly")
+        self.assertEqual(load("comparison.html")["labels"], ["2024 Q1", "2024 Q2", "2024 Q3"])
+        self.assertEqual(load(one["file"])["mode"], "quarterly")
+
+    def test_batch_failure_does_not_write_reports(self):
+        self.history()
+        output = self.root / "reports"
+        argv = [sys.executable, str(Path(rr.__file__).resolve()), str(self.repo),
+                str(self.root / "missing"), "--output-dir", str(output)]
+        failed = subprocess.run(argv, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("Could not prepare repository 2", failed.stderr)
+        self.assertFalse(output.exists())
+
+    def test_batch_filenames_reserve_index_and_are_case_insensitive(self):
+        self.assertEqual(list(rr.batch_filenames(["Comparison", "FOO", "foo", "../#"])),
+                         ["comparison-2.html", "foo.html", "foo-2.html", "repository.html"])
+
     def test_embedded_data_escapes_repository_text(self):
         label = "</script><img src=x onerror=alert(1)> & text"
         page = rr.render({"name": label})

@@ -27,6 +27,11 @@ section { margin-top:1rem; padding:1.1rem 1.25rem; border:1px solid var(--border
 label { font-weight:650; }
 select { max-width:100%; min-width:7rem; margin:.25rem .7rem .25rem .3rem; padding:.32rem; font:inherit; border:1px solid var(--border); border-radius:5px; background:var(--surface); color:var(--text); }
 .controls { margin-top:.8rem; }
+.repo-filter { display:flex; flex-wrap:wrap; gap:.3rem 1rem; border:1px solid var(--border); border-radius:8px; margin:.8rem 0 0; padding:.4rem .65rem .65rem; }
+.repo-filter label { font-weight:400; overflow-wrap:anywhere; }
+.repo-filter input { margin-right:.35rem; }
+#back-link { display:inline-block; margin-bottom:.65rem; }
+#back-link[hidden] { display:none; }
 .plot { overflow-x:auto; }
 .plot svg { display:block; width:100%; min-width:420px; height:auto; margin:0 auto; }
 .plot svg text { fill:var(--muted); font:13px system-ui,sans-serif; }
@@ -50,7 +55,8 @@ a { color:var(--accent); }
 <body>
 <main>
 <noscript><p class="warning">Enable JavaScript in your browser to view this offline report.</p></noscript>
-<header><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
+<div id="repository-view" hidden>
+<header><a id="back-link" hidden>← Repository comparison</a><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
 <section aria-labelledby="overview"><h2 id="overview">At a glance</h2><dl class="stats" id="repo-stats"></dl><p id="coverage" class="muted"></p></section>
 <section aria-labelledby="project-heading"><h2 id="project-heading">Project types</h2><p class="muted">Inferred from files in the latest snapshot. A repository can match more than one type.</p><div id="projects" class="project-grid"></div></section>
 <section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">End-of-period snapshots on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
@@ -58,18 +64,27 @@ a { color:var(--accent); }
 <section aria-labelledby="activity-heading"><h2 id="activity-heading">Commit activity</h2><p class="muted">Includes all commits reachable from the selected ref. Authors are grouped by email after Git applies <code>.mailmap</code>.</p><div class="controls"><label for="activity-metric">Metric</label><select id="activity-metric"><option value="commits">Commits and merge commits</option><option value="contributors">Active contributors</option></select></div><div id="activity-chart"></div><details open><summary id="author-summary">Contributors</summary><div id="authors"></div></details></section>
 <section aria-labelledby="pr-heading"><h2 id="pr-heading">Pull requests</h2><div id="prs"></div></section>
 <section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot and activity data</summary><div id="period-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Periods use UTC committer dates and calendar boundaries (weeks start Monday). The first and last periods can be partial. A snapshot takes the furthest commit along the first-parent chain dated before the next period starts. Periods before any qualifying snapshot show a gap; periods without a change carry the last snapshot forward.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
+</div>
+<div id="comparison-view" hidden>
+<header><div class="eyebrow">Git repository reports</div><h1>Repository comparison</h1><p id="comparison-scope" class="muted"></p></header>
+<section aria-labelledby="compare-summary-heading"><h2 id="compare-summary-heading">Repositories at a glance</h2><p class="muted">Size is measured at each repository’s latest snapshot. Commit and contributor totals cover each repository’s available history. PRs cover the entire repository when fetched, independent of the selected ref.</p><div id="compare-summary"></div></section>
+<section aria-labelledby="compare-trends-heading"><h2 id="compare-trends-heading">Compare trends</h2><p class="muted">Repositories share a UTC calendar. Points outside a repository’s available history are blank; the first and last periods can be partial.</p>
+<fieldset class="repo-filter" id="repo-filter"><legend>Show repositories</legend></fieldset>
+<div class="controls"><label for="compare-metric">Metric</label><select id="compare-metric"><option value="source_lines">Source lines</option><option value="lines">All text lines</option><option value="files">Tracked files</option><option value="commits">Commits</option><option value="merges">Merge commits</option><option value="contributors">Active contributors</option><option value="type-lines">Lines by file type</option><option value="type-files">Files by file type</option></select><span id="compare-type-control" hidden><label for="compare-type">Type</label><select id="compare-type"></select></span></div>
+<div id="compare-chart" aria-live="polite"></div><details><summary>Period values</summary><div id="compare-periods"></div></details></section>
+</div>
 </main>
 <script type="application/json" id="report-data">__REPO_REPORT_DATA__</script>
 <script>
 'use strict';
 const data = JSON.parse(document.getElementById('report-data').textContent);
 const byId = id => document.getElementById(id);
-const points = data.snapshots;
-const latest = points[points.length - 1];
 const formatter = new Intl.NumberFormat();
 const fmt = value => value == null ? '—' : formatter.format(value);
 const colors = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)'];
 const dashes = ['none', '6 4', '2 4', '9 3 2 3', '4 2'];
+const seriesColor = index => colors[index % colors.length];
+const seriesDash = index => dashes[(index + Math.floor(index / colors.length)) % dashes.length];
 function el(tag, value, parent) {
   const node = document.createElement(tag);
   if (value != null) node.textContent = value;
@@ -117,7 +132,7 @@ function graph(root, labels, series, description) {
   const legend = el('ul', null, root); legend.className = 'legend';
   series.forEach((s,i) => {
     const li = el('li', null, legend); const key = el('span', null, li);
-    key.style.setProperty('--key', colors[i]); key.setAttribute('aria-hidden', 'true'); li.append(s.label);
+    key.style.setProperty('--key', seriesColor(s.style ?? i)); key.setAttribute('aria-hidden', 'true'); li.append(s.label);
   });
   const plot = el('div', null, root); plot.className = 'plot';
   const svg = svgEl('svg', {viewBox:'0 0 900 252',role:'img','aria-label':description}, plot);
@@ -144,14 +159,15 @@ function graph(root, labels, series, description) {
     svgEl('text', {x:x(i),y:bottom+24,'text-anchor':anchor}, axes).textContent = labels[i];
   }
   series.forEach((s,index) => {
-    const group = svgEl('g', {stroke:colors[index],fill:colors[index]}, svg);
+    const style = s.style ?? index;
+    const group = svgEl('g', {stroke:seriesColor(style),fill:seriesColor(style)}, svg);
     let path = '', prior = false;
     s.values.forEach((v,i) => {
       if (v == null) { prior = false; return; }
       path += `${prior ? 'L' : 'M'}${x(i).toFixed(2)},${y(v).toFixed(2)} `;
       prior = true;
     });
-    svgEl('path', {d:path,fill:'none','stroke-width':2.5,'stroke-dasharray':dashes[index]}, group);
+    svgEl('path', {d:path,fill:'none','stroke-width':2.5,'stroke-dasharray':seriesDash(style)}, group);
     s.values.forEach((v,i) => {
       if (v == null) return;
       const radius = labels.length <= 120 || (s.values[i - 1] == null && s.values[i + 1] == null) ? 2.8 : 1;
@@ -161,6 +177,15 @@ function graph(root, labels, series, description) {
   });
 }
 
+function showRepository() {
+byId('repository-view').hidden = false;
+const points = data.snapshots;
+const latest = points[points.length - 1];
+if (data.comparison) {
+  const back = byId('back-link');
+  back.href = data.comparison;
+  back.hidden = false;
+}
 text('name', data.name);
 document.title = `${data.name} · Git repository report`;
 text('scope', `${data.ref} @ ${data.head.slice(0,12)} · ${data.first} to ${data.last} (UTC) · ${data.mode} periods`);
@@ -235,6 +260,61 @@ else {
     return [a, row.state, row.opened];
   }));
 }
+}
+
+function showComparison() {
+  byId('comparison-view').hidden = false;
+  document.title = 'Git repository comparison';
+  text('comparison-scope', `${data.repositories.length} repositories · ${data.mode} periods · ${data.labels[0]} to ${data.labels.at(-1)}`);
+  const hasPrs = data.repositories.some(repo => repo.prs != null);
+  const headings = ['Repository','Project types','History (UTC)','Tracked files','Source lines','All text lines','Commits','Contributors'];
+  if (hasPrs) headings.push('PRs','Merged PRs','Open PRs');
+  table(byId('compare-summary'), headings, data.repositories.map(repo => {
+    const link = el('a', repo.label); link.href = repo.file;
+    const title = el('div'); title.append(link);
+    el('div', `${repo.ref} @ ${repo.head.slice(0,12)}`, title).className = 'muted';
+    const coverage = `${repo.first} to ${repo.last}${repo.shallow ? ' (shallow)' : ''}`;
+    const row = [title, repo.projects.join(', ') || 'Not detected', coverage, repo.files, repo.source_lines, repo.lines, repo.commits, repo.contributors];
+    if (hasPrs) row.push(repo.prs?.total, repo.prs?.merged, repo.prs?.open);
+    return row;
+  }));
+  const metric = byId('compare-metric');
+  const type = byId('compare-type');
+  for (const kind of data.types) el('option', kind, type).value = kind;
+  for (const option of metric.options) if (option.value.startsWith('type-')) option.disabled = !data.types.length;
+  const filters = data.repositories.map(repo => {
+    const label = el('label', null, byId('repo-filter'));
+    const checkbox = el('input', null, label); checkbox.type = 'checkbox'; checkbox.checked = true;
+    label.append(repo.label);
+    checkbox.addEventListener('change', redraw);
+    return checkbox;
+  });
+  function value(repo, label) {
+    const point = repo.snapshots[label];
+    if (!point) return null;
+    if (!metric.value.startsWith('type-')) return point[metric.value] ?? null;
+    if (!point.types) return null;
+    const key = metric.value === 'type-lines' ? 'lines' : 'files';
+    return point.types[type.value]?.[key] ?? 0;
+  }
+  function redraw() {
+    const byType = metric.value.startsWith('type-');
+    byId('compare-type-control').hidden = !byType;
+    const series = data.repositories.flatMap((repo,i) => filters[i].checked ? [{
+      label:repo.label, style:i, values:data.labels.map(label => value(repo, label))
+    }] : []);
+    const description = `${metric.selectedOptions[0].textContent}${byType ? ': ' + type.value : ''} by repository`;
+    graph(byId('compare-chart'), data.labels, series, description);
+    table(byId('compare-periods'), ['Period', ...series.map(s => s.label)],
+          series.length ? data.labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
+  }
+  metric.addEventListener('change', redraw);
+  type.addEventListener('change', redraw);
+  redraw();
+}
+
+if (data.repositories) showComparison();
+else showRepository();
 </script>
 </body>
 </html>

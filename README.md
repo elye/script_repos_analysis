@@ -16,6 +16,19 @@ Open the output in a browser (on macOS, `open report.html`). `--ref` accepts a b
 
 Local repositories are read in place. HTTPS and SSH URLs are cloned into a temporary bare repository, with no working-tree checkout. Git needs existing non-interactive credentials for private URLs; you can also clone separately and pass the local directory. Shallow clones work, but the report flags the incomplete history.
 
+### Compare multiple repositories
+
+Pass two or more local paths or Git URLs in one command:
+
+```sh
+python3 repo_report.py /path/to/ios /path/to/android https://github.com/OWNER/web.git --output-dir reports/mobile-web
+open reports/mobile-web/comparison.html
+```
+
+The output folder (default `reports/`) contains `comparison.html` plus one linked HTML report per repository. Keep the files together for the links to work offline. The dashboard compares project types, size, contributors, commit totals, and PR totals when available. Choose repositories and a metric to compare historical size, activity, active contributors, or an individual file type. Repositories with the same name get distinct report filenames.
+
+All reports in a batch use the same period size. With `auto`, the script uses the time from the earliest commit in the batch to the latest. Dates outside a repo’s available history appear as gaps, not zeros. `--ref` applies to every input; omit it to use each repository’s own `HEAD`. With `--github-prs`, the script uses each repository’s `origin` on the selected `--github-host`; unavailable PR totals are shown as missing, not zero. Use `--force` to replace existing output files.
+
 ### Reporting periods
 
 | Time from earliest to latest reachable commit | Default |

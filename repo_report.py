@@ -5,7 +5,7 @@ import argparse
 import bisect
 import calendar
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -361,7 +361,15 @@ def detect_projects(entries, blobs):
     return [{"kind": kind, "evidence": evidence} for kind, evidence in sorted(found.items())]
 
 
-def analyze(git, name, ref, granularity, max_bytes):
+@dataclass(frozen=True)
+class History:
+    head: str
+    days: list
+    first: date
+    last: date
+
+
+def read_history(git, ref):
     try:
         head = decoded(git.call("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")).strip()
     except ReportError as exc:
@@ -369,11 +377,19 @@ def analyze(git, name, ref, granularity, max_bytes):
     commits = read_commits(git, head)
     if not commits:
         raise ReportError("No reachable commits found.")
-    mainline = first_parent_history(commits, head)
     days = [(commit.day, commit) for commit in commits]
-    first = min(day for day, _ in days)
-    last = max(day for day, _ in days)
-    mode = granularity if granularity != "auto" else choose_granularity(first, last)
+    return History(head, days, min(day for day, _ in days), max(day for day, _ in days))
+
+
+def analyze(git, name, ref, granularity, max_bytes):
+    history = read_history(git, ref)
+    mode = granularity if granularity != "auto" else choose_granularity(history.first, history.last)
+    return analyze_history(git, name, ref, history, mode, max_bytes)
+
+
+def analyze_history(git, name, ref, history, mode, max_bytes):
+    head, days, first, last = history.head, history.days, history.first, history.last
+    mainline = first_parent_history((commit for _, commit in days), head)
     activity = defaultdict(lambda: {"commits": 0, "merges": 0, "authors": set()})
     author_counts = Counter()
     author_names = {}
@@ -422,7 +438,7 @@ def analyze(git, name, ref, granularity, max_bytes):
     return {
         "name": name, "ref": ref, "head": head, "first": first.isoformat(), "last": last.isoformat(),
         "mode": mode, "shallow": git.call("rev-parse", "--is-shallow-repository").strip() == b"true",
-        "max_blob_mib": max_bytes // (1024 * 1024), "commits": len(commits),
+        "max_blob_mib": max_bytes // (1024 * 1024), "commits": len(days),
         "merges": sum(point["merges"] for point in snapshots), "contributors": len(authors),
         "authors": authors, "projects": projects, "snapshots": snapshots,
         "types": sorted(all_types, key=lambda kind: (-latest["types"].get(kind, {}).get("lines", 0),
@@ -485,17 +501,22 @@ def render(report):
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repo", help="local Git directory or an HTTPS/SSH Git repository URL")
+    parser.add_argument("repo", nargs="+", help="one or more local Git directories or HTTPS/SSH Git repository URLs")
     parser.add_argument("--ref", default="HEAD", help="branch, tag or commit to analyze (default: HEAD)")
     parser.add_argument("-g", "--granularity", choices=("auto", *GRANULARITIES), default="auto",
                         help="calendar interval (default: auto)")
-    parser.add_argument("-o", "--output", type=Path, default=Path("repo-report.html"), help="output HTML path")
+    parser.add_argument("-o", "--output", type=Path, help="single-repo HTML path (default: repo-report.html)")
+    parser.add_argument("--output-dir", type=Path, help="multi-repo report directory (default: reports)")
     parser.add_argument("--max-blob-mib", type=int, default=5, help="skip line counting for blobs over this size (default: 5)")
     parser.add_argument("--github-prs", action="store_true", help="fetch repository-wide GitHub PRs using gh")
     parser.add_argument("--github-host", metavar="HOST", help="GitHub Enterprise hostname (default: github.com)")
     parser.add_argument("--github-repo", metavar="OWNER/REPO", help="override the GitHub repository for --github-prs")
     parser.add_argument("--force", action="store_true", help="allow replacing an existing report")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
+    if len(args.repo) > 1 and (args.output is not None or args.github_repo is not None):
+        parser.error("--output and --github-repo only apply to one repository; use --output-dir for batch output")
+    if len(args.repo) == 1 and args.output_dir is not None:
+        parser.error("--output-dir requires multiple repositories; use --output for a single report")
     if args.max_blob_mib <= 0:
         parser.error("--max-blob-mib must be greater than zero")
     if args.github_host is not None and (not args.github_prs or not GITHUB_HOST.fullmatch(args.github_host)):
@@ -507,34 +528,133 @@ def arguments(argv=None):
     return args
 
 
+def add_pull_requests(report, git, args):
+    report["pull_requests"] = None
+    report["pr_note"] = None
+    if args.github_prs:
+        try:
+            report["pull_requests"] = pull_requests(git, args.github_repo, report["mode"], args.github_host)
+        except (ReportError, ValueError, KeyError, TypeError) as exc:
+            print(f"Warning: {report['name']}: GitHub PR data unavailable: {exc}", file=sys.stderr)
+            report["pr_note"] = "GitHub PR data could not be fetched. See CLI output for details."
+
+
+def check_output(output, force):
+    if output.is_dir() and not output.is_symlink():
+        raise ReportError(f"Output path is a directory: {output}")
+    if not force and (output.exists() or output.is_symlink()):
+        raise ReportError(f"Output already exists: {output}. Use --force or specify another path.")
+
+
+def write_report(output, page, force):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if force:
+        # Replace the directory entry, not the contents of a linked target.
+        with tempfile.TemporaryDirectory(prefix=".repo-report-", dir=output.parent) as temp:
+            draft = Path(temp) / "report.html"
+            draft.write_text(page, encoding="utf-8")
+            draft.replace(output)
+    else:
+        with output.open("x", encoding="utf-8") as file:
+            file.write(page)
+
+
+def batch_filenames(names):
+    used = {"comparison"}
+    for name in names:
+        slug = re.sub(r"[^a-z0-9._-]+", "-", name.lower()).strip(".-_")[:72] or "repository"
+        key = slug
+        suffix = 2
+        while key in used:
+            key = f"{slug}-{suffix}"
+            suffix += 1
+        used.add(key)
+        yield f"{key}.html"
+
+
+def comparison_data(reports, filenames, first, last, mode):
+    labels = [label for _, _, label in buckets(first, last, mode)]
+    types = defaultdict(int)
+    repositories = []
+    seen_names = set()
+    for report, filename in zip(reports, filenames):
+        name = report["name"]
+        label = name
+        suffix = 2
+        while label.casefold() in seen_names:
+            label = f"{name} ({suffix})"
+            suffix += 1
+        seen_names.add(label.casefold())
+        last_point = report["snapshots"][-1]
+        for kind in report["types"]:
+            types[kind] += last_point["types"].get(kind, {}).get("lines", 0)
+        pr = report["pull_requests"]
+        repositories.append({
+            "label": label, "file": filename,
+            **{key: report[key] for key in ("head", "ref", "first", "last", "shallow", "commits", "contributors")},
+            **{key: last_point[key] for key in ("files", "source_lines", "lines")},
+            "projects": [project["kind"] for project in report["projects"]],
+            "prs": None if pr is None else {key: pr[key] for key in ("total", "merged", "open")},
+            "snapshots": {p["label"]: {k: p[k] for k in ("commits", "merges", "contributors", "files", "lines", "source_lines", "types") if k in p}
+                          for p in report["snapshots"]},
+        })
+    return {"mode": mode, "labels": labels, "repositories": repositories,
+            "types": sorted(types, key=lambda kind: (-types[kind], kind.casefold(), kind))}
+
+
+def run_batch(args):
+    folder = (args.output_dir or Path("reports")).expanduser()
+    index = folder / "comparison.html"
+    check_output(index, args.force)
+    max_bytes = args.max_blob_mib * 1024 * 1024
+    reports = []
+    with ExitStack() as stack:
+        repositories = []
+        for source in args.repo:
+            try:
+                git, name = stack.enter_context(open_repo(source))
+                history = read_history(git, args.ref)
+            except (ReportError, OSError, ValueError) as exc:
+                raise ReportError(f"Could not prepare repository {len(repositories) + 1}: {exc}") from exc
+            repositories.append((git, name, history))
+        first = min(history.first for _, _, history in repositories)
+        last = max(history.last for _, _, history in repositories)
+        mode = choose_granularity(first, last) if args.granularity == "auto" else args.granularity
+        filenames = list(batch_filenames(name for _, name, _ in repositories))
+        paths = [folder / filename for filename in filenames]
+        for path in paths:
+            check_output(path, args.force)
+        for git, name, history in repositories:
+            print(f"Analyzing {name} ({mode})", file=sys.stderr)
+            try:
+                report = analyze_history(git, name, args.ref, history, mode, max_bytes)
+            except (ReportError, OSError, ValueError) as exc:
+                raise ReportError(f"Could not analyze {name}: {exc}") from exc
+            add_pull_requests(report, git, args)
+            report["comparison"] = index.name
+            reports.append(report)
+    pages = [render(report) for report in reports]
+    comparison = render(comparison_data(reports, filenames, first, last, mode))
+    for path, page in zip(paths, pages):
+        write_report(path, page, args.force)
+        print(f"Report: {path.resolve()}")
+    write_report(index, comparison, args.force)
+    print(f"Comparison: {index.resolve()}")
+
+
 def main(argv=None):
     args = arguments(argv)
     try:
-        output = args.output.expanduser()
-        if output.exists() and not args.force:
-            raise ReportError(f"Output already exists: {output}. Use --force or specify another path.")
-        with open_repo(args.repo) as (git, name):
-            report = analyze(git, name, args.ref, args.granularity, args.max_blob_mib * 1024 * 1024)
-            report["pull_requests"] = None
-            report["pr_note"] = None
-            if args.github_prs:
-                try:
-                    report["pull_requests"] = pull_requests(git, args.github_repo, report["mode"], args.github_host)
-                except (ReportError, ValueError, KeyError, TypeError) as exc:
-                    print(f"Warning: GitHub PR data unavailable: {exc}", file=sys.stderr)
-                    report["pr_note"] = "GitHub PR data could not be fetched. See CLI output for details."
-        page = render(report)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        if args.force:
-            # Replace the directory entry, not the contents of a linked target.
-            with tempfile.TemporaryDirectory(prefix=".repo-report-", dir=output.parent) as temp:
-                draft = Path(temp) / "report.html"
-                draft.write_text(page, encoding="utf-8")
-                draft.replace(output)
+        if len(args.repo) > 1:
+            run_batch(args)
         else:
-            with output.open("x", encoding="utf-8") as file:
-                file.write(page)
-        print(f"Report: {output.resolve()}")
+            output = (args.output or Path("repo-report.html")).expanduser()
+            check_output(output, args.force)
+            with open_repo(args.repo[0]) as (git, name):
+                report = analyze(git, name, args.ref, args.granularity, args.max_blob_mib * 1024 * 1024)
+                add_pull_requests(report, git, args)
+            write_report(output, render(report), args.force)
+            print(f"Report: {output.resolve()}")
         return 0
     except (ReportError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
