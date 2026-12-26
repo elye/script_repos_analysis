@@ -68,7 +68,14 @@ a { color:var(--accent); }
 <section aria-labelledby="overview"><h2 id="overview">At a glance</h2><dl class="stats" id="repo-stats"></dl><p id="coverage" class="muted"></p></section>
 <section aria-labelledby="project-heading"><h2 id="project-heading">Project types</h2><p class="muted">Inferred from files in the latest snapshot. A repository can match more than one type.</p><div id="projects" class="project-grid"></div></section>
 <section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">End-of-period snapshots on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
-<section aria-labelledby="types-heading"><h2 id="types-heading">File types over time</h2><p class="muted">Choose any type found in a snapshot, including types no longer present at the tip.</p><div class="controls"><label for="type-select">Type</label><select id="type-select"></select><label for="type-metric">Metric</label><select id="type-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="type-chart"></div><details><summary>All types in the latest snapshot</summary><div id="type-table"></div></details><details><summary>Period values for selected type</summary><div id="type-history"></div></details></section>
+<section id="language-trends" aria-labelledby="types-heading">
+<h2 id="types-heading">Languages and file types over time</h2>
+<p class="muted">The default shows every type that ranked in the top five in any snapshot, even if it later disappeared. Rankings use the selected metric. Pick a type to overlay a second one, or switch to “% of own peak” to compare shapes.</p>
+<div class="controls"><label for="type-select">View</label><select id="type-select"></select><span id="type-overlay-control" hidden><label for="type-overlay">Compare with</label><select id="type-overlay"><option value="">None</option></select></span><label for="type-metric">Metric</label><select id="type-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select><label for="type-scale">Scale</label><select id="type-scale"><option value="absolute">Absolute counts</option><option value="peak">% of own peak</option></select></div>
+<details id="type-filter" hidden><summary>Choose which types to show</summary><fieldset id="type-filter-options" class="repo-filter"></fieldset></details>
+<div id="type-chart" aria-live="polite"></div><div id="type-peaks"></div>
+<details><summary>All types in the latest snapshot</summary><div id="type-table"></div></details><details><summary>Period values for plotted types (absolute counts)</summary><div id="type-history"></div></details>
+</section>
 <section aria-labelledby="activity-heading"><h2 id="activity-heading">Commit activity</h2><p class="muted">Includes all commits reachable from the selected ref. Authors are grouped by email after Git applies <code>.mailmap</code>.</p><div class="controls"><label for="activity-metric">Metric</label><select id="activity-metric"><option value="commits">Commits and merge commits</option><option value="contributors">Active contributors</option></select></div><div id="activity-chart"></div><details open><summary id="author-summary">Contributors</summary><div id="authors"></div></details></section>
 <section aria-labelledby="pr-heading"><h2 id="pr-heading">Pull requests</h2><div id="prs"></div></section>
 <section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot and activity data</summary><div id="period-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Periods use UTC committer dates and calendar boundaries (weeks start Monday). The first and last periods can be partial. A snapshot takes the furthest commit along the first-parent chain dated before the next period starts. Periods before any qualifying snapshot show a gap; periods without a change carry the last snapshot forward.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
@@ -142,7 +149,7 @@ function table(root, headings, rows) {
     }
   }
 }
-function graph(root, labels, series, description) {
+function graph(root, labels, series, description, {format = fmt, minMax = 0} = {}) {
   root.replaceChildren();
   if (!labels.length || !series.some(s => s.values.some(v => v != null))) {
     el('p', 'No data available.', root).className = 'muted'; return;
@@ -156,7 +163,7 @@ function graph(root, labels, series, description) {
   const svg = svgEl('svg', {viewBox:'0 0 900 252',role:'img','aria-label':description}, plot);
   svgEl('title', {}, svg).textContent = description;
   const left = 75, top = 14, width = 805, height = 201, bottom = top + height;
-  let max = 0;
+  let max = minMax;
   for (const s of series) for (const v of s.values) if (v != null) max = Math.max(max, v);
   const rawStep = Math.max(1, max / 4);
   const magnitude = 10 ** Math.floor(Math.log10(rawStep));
@@ -167,7 +174,7 @@ function graph(root, labels, series, description) {
   const axes = svgEl('g', {'aria-hidden':'true'}, svg);
   for (let tick = 0; tick <= maxY; tick += step) {
     svgEl('line', {x1:left,y1:y(tick),x2:left+width,y2:y(tick),class:'grid'}, axes);
-    const tickText = new Intl.NumberFormat(undefined, {notation:tick >= 1e5 ? 'compact' : 'standard'}).format(tick);
+    const tickText = format !== fmt ? format(tick) : new Intl.NumberFormat(undefined, {notation:tick >= 1e5 ? 'compact' : 'standard'}).format(tick);
     svgEl('text', {x:left-8,y:y(tick)+4,'text-anchor':'end'}, axes).textContent = tickText;
   }
   const labelCount = Math.min(7, labels.length);
@@ -190,7 +197,7 @@ function graph(root, labels, series, description) {
       if (v == null) return;
       const radius = labels.length <= 120 || (s.values[i - 1] == null && s.values[i + 1] == null) ? 2.8 : 1;
       const marker = svgEl('circle', {cx:x(i),cy:y(v),r:radius}, group);
-      svgEl('title', {}, marker).textContent = `${labels[i]} · ${s.label}: ${fmt(v)}`;
+      svgEl('title', {}, marker).textContent = `${labels[i]} · ${s.label}: ${format(v)}`;
     });
   });
 }
@@ -232,21 +239,106 @@ function buildSize() {
   graph(byId('size-chart'), labels, series, `${data.mode} repository size`);
 }
 const typeSelect = byId('type-select');
-if (data.types.length) el('option', 'Compare top 5 types', typeSelect).value = '';
-for (const kind of data.types) { const choice = el('option', kind, typeSelect); choice.value = kind; }
-if (!data.types.length) {
-  typeSelect.disabled = true; byId('type-metric').disabled = true;
+const overlay = byId('type-overlay');
+const typeScale = byId('type-scale');
+const typeMetric = byId('type-metric');
+const presets = [['historical','Ever in the top 5'], ['latest','Top 5 at latest snapshot'], ['peak','Top 5 by historical peak'], ['decline','5 biggest declines from peak']];
+let filterMetric = null;
+const hiddenTypes = new Set();
+const typeHistories = new Map();
+if (data.types.length) {
+  for (const [value, label] of presets) el('option', label, typeSelect).value = value;
+  for (const kind of data.types) {
+    el('option', kind, typeSelect).value = `type:${kind}`;
+    el('option', kind, overlay).value = kind;
+  }
+  if (typeof location !== 'undefined') {
+    const params = new URLSearchParams(location.search);
+    if (data.types.includes(params.get('type'))) typeSelect.value = `type:${params.get('type')}`;
+    if (data.types.includes(params.get('overlay'))) overlay.value = params.get('overlay');
+    if (params.get('scale') === 'peak') typeScale.value = 'peak';
+  }
+} else {
+  typeSelect.disabled = typeMetric.disabled = typeScale.disabled = true;
   el('option', 'No regular files', typeSelect);
 }
+function summarizeTypes(metric) {
+  if (typeHistories.has(metric)) return typeHistories.get(metric);
+  const topFivePeriods = new Map();
+  const nameOrder = (a,b) => a < b ? -1 : a > b ? 1 : 0;
+  for (const point of points) {
+    const top = Object.entries(point.types ?? {}).filter(([,counts]) => counts[metric] > 0)
+      .sort(([a,x],[b,y]) => y[metric] - x[metric] || nameOrder(a,b)).slice(0,5);
+    for (const [type] of top) topFivePeriods.set(type, (topFivePeriods.get(type) ?? 0) + 1);
+  }
+  const histories = new Map(data.types.map(type => {
+    const values = points.map(p => p.types ? p.types[type]?.[metric] ?? 0 : null);
+    let peak = 0, peakLabel = null;
+    values.forEach((value,i) => { if (value > peak) { peak = value; peakLabel = labels[i]; } });
+    const current = values.at(-1);
+    return [type, {label:type, values, peak, peakLabel, current, drop:peak - current, topFivePeriods:topFivePeriods.get(type) ?? 0}];
+  }));
+  typeHistories.set(metric, histories);
+  return histories;
+}
+function visibleHistoricalTypes(types, metric) {
+  const filter = byId('type-filter');
+  filter.hidden = types.length < 2;
+  if (filterMetric !== metric) {
+    filterMetric = metric;
+    hiddenTypes.clear();
+    const options = byId('type-filter-options');
+    options.replaceChildren();
+    el('legend', 'Types that made the top five', options);
+    for (const {label: name} of types) {
+      const label = el('label', null, options);
+      const checkbox = el('input', null, label);
+      checkbox.type = 'checkbox'; checkbox.checked = true;
+      label.append(name);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) hiddenTypes.delete(name);
+        else hiddenTypes.add(name);
+        buildType();
+      });
+    }
+  }
+  return types.flatMap((s,style) => hiddenTypes.has(s.label) ? [] : [{...s, style}]);
+}
 function buildType() {
-  const metric = byId('type-metric').value;
-  const kind = typeSelect.value;
-  const valueFor = (p, type) => p.types ? p.types[type]?.[metric] ?? 0 : null;
-  const types = !data.types.length ? [] : kind ? [kind] : [...data.types].sort(
-    (a,b) => valueFor(latest,b) - valueFor(latest,a)).slice(0,5);
-  const series = types.map(type => ({label:type, values:points.map(p => valueFor(p,type))}));
-  graph(byId('type-chart'), labels, series, `${data.mode} ${metric} by file type`);
-  table(byId('type-history'), ['Period', ...types], series.length ? points.map((p,i) => [p.label, ...series.map(s => s.values[i])]) : []);
+  const metric = typeMetric.value;
+  const view = typeSelect.value;
+  const custom = view.startsWith('type:');
+  const kind = custom ? view.slice(5) : null;
+  byId('type-overlay-control').hidden = !custom;
+  byId('type-filter').hidden = true;
+  for (const option of overlay.options) option.disabled = option.value === kind;
+  if (overlay.value === kind) overlay.value = '';
+  const histories = summarizeTypes(metric);
+  const rank = view === 'decline' ? 'drop' : view === 'latest' ? 'current' : 'peak';
+  const ranked = [...histories.values()].sort((a,b) => b[rank] - a[rank]);
+  const series = custom ? [histories.get(kind), ...(overlay.value ? [histories.get(overlay.value)] : [])] :
+    view === 'historical' ? visibleHistoricalTypes(ranked.filter(s => s.topFivePeriods > 0), metric) :
+    ranked.filter(s => view !== 'decline' || s.drop > 0).slice(0,5);
+  const normalized = typeScale.value === 'peak';
+  const percent = new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1});
+  const fromPeak = new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1, signDisplay:'exceptZero'});
+  const chartSeries = normalized ? series.map(s => ({...s,
+    values:s.values.map(value => value == null ? null : s.peak ? value / s.peak * 100 : 0)})) : series;
+  const scale = normalized ? 'as percent of each type’s own peak' : 'in absolute counts';
+  const chart = byId('type-chart');
+  if (!series.length && (view === 'historical' || view === 'decline')) {
+    chart.replaceChildren();
+    const note = view === 'decline' ? 'No types declined from their historical peak for this metric.' :
+      hiddenTypes.size ? 'Select at least one type to show.' : 'No types have a positive count for this metric.';
+    el('p', note, chart).className = 'muted';
+  } else {
+    graph(chart, labels, chartSeries, `${data.mode} ${metric} by file type ${scale}`,
+          normalized ? {format:value => percent.format(value / 100), minMax:100} : {});
+  }
+  table(byId('type-peaks'), ['Type','Top-five snapshots','Peak period','Peak count','Latest count','Change from peak'],
+        series.map(s => [s.label, s.topFivePeriods, s.peakLabel, s.peak, s.current, s.peak ? fromPeak.format(-s.drop / s.peak) : null]));
+  table(byId('type-history'), ['Period', ...series.map(s => s.label)],
+        series.length ? points.map((p,i) => [p.label, ...series.map(s => s.values[i])]) : []);
 }
 function buildActivity() {
   const contributors = byId('activity-metric').value === 'contributors';
@@ -255,8 +347,7 @@ function buildActivity() {
   graph(byId('activity-chart'), labels, series, `${data.mode} Git activity`);
 }
 byId('size-metric').addEventListener('change', buildSize);
-byId('type-metric').addEventListener('change', buildType);
-typeSelect.addEventListener('change', buildType);
+for (const control of [typeMetric, typeSelect, overlay, typeScale]) control.addEventListener('change', buildType);
 byId('activity-metric').addEventListener('change', buildActivity);
 buildSize(); buildType(); buildActivity();
 table(byId('type-table'), ['Type','Tracked files','Physical lines'], data.types.filter(kind => latest.types[kind]).map(kind => [kind, latest.types[kind].files, latest.types[kind].lines]));
@@ -280,6 +371,7 @@ else {
     return [a, row.state, row.opened];
   }));
 }
+if (typeof location !== 'undefined' && location.hash === '#language-trends') byId('language-trends').scrollIntoView();
 }
 
 function repositoryLink(repo) {
@@ -295,6 +387,8 @@ function repoSummary(root) {
   if (hasPrs) headings.push('PRs','Merged PRs','Open PRs');
   table(root, headings, data.repositories.map(repo => {
     const title = el('div'); title.append(repositoryLink(repo));
+    const trends = el('div', null, title);
+    el('a', 'Language trends', trends).href = `${repo.file}#language-trends`;
     el('div', `${repo.ref} @ ${repo.head.slice(0,12)}`, title).className = 'muted';
     const coverage = `${repo.first} to ${repo.last}${repo.shallow ? ' (shallow)' : ''}`;
     const row = [title, repo.projects.join(', ') || 'Not detected', coverage, repo.files, repo.source_lines, repo.lines, repo.commits, repo.contributors];
