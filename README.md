@@ -22,10 +22,14 @@ Pass two or more local paths or Git URLs in one command:
 
 ```sh
 python3 repo_report.py /path/to/ios /path/to/android https://github.com/OWNER/web.git --output-dir reports/mobile-web
-open reports/mobile-web/comparison.html
+open reports/mobile-web/index.html
 ```
 
-The output folder (default `reports/`) contains `comparison.html` plus one linked HTML report per repository. Keep the files together for the links to work offline. The dashboard compares project types, size, contributors, commit totals, and PR totals when available. Choose repositories and a metric to compare historical size, activity, active contributors, or an individual file type. Repositories with the same name get distinct report filenames.
+The output folder (default `reports/`) contains an `index.html` overview, a `comparison.html` dashboard, and one HTML report per repository. The overview links to all reports. Keep the files together for the links to work offline. Repositories with the same name get distinct report filenames.
+
+- **Repository trends:** Compare historical size, activity, active contributors, or an individual file type on the same calendar.
+- **Authors:** Search or sort the author matrix to see how many commits each author made in each repository. Match identities by email after Git applies `.mailmap`; do not display the emails. Authors with distinct email addresses may appear separately. Name-only identities are not matched across repositories.
+- **Pull requests:** If fetched, compare total, merged, open and closed-unmerged PRs, plus the share of closed PRs that were merged. Chart opened and merged PRs by period. Missing PR data is not counted as zero.
 
 All reports in a batch use the same period size. With `auto`, the script uses the time from the earliest commit in the batch to the latest. Dates outside a repo’s available history appear as gaps, not zeros. `--ref` applies to every input; omit it to use each repository’s own `HEAD`. With `--github-prs`, the script uses each repository’s `origin` on the selected `--github-host`; unavailable PR totals are shown as missing, not zero. Use `--force` to replace existing output files.
 

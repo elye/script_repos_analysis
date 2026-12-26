@@ -245,7 +245,7 @@ class RepositoryTest(unittest.TestCase):
         self.put("other.go", "package main\n")
         self.commit("2024-04-04T05:30:00Z", "First Go file")
         self.put("other.go", "package main\n\nfunc main() {}\n")
-        self.commit("2024-08-03T05:30:00Z", "Go entrypoint")
+        self.commit("2024-08-03T05:30:00Z", "Go entrypoint", author="A. Example", email="ALICE@example.test")
         output = self.root / "reports"
         argv = [sys.executable, str(Path(rr.__file__).resolve()), str(original),
                 "--output-dir", str(output), str(self.repo)]
@@ -268,9 +268,17 @@ class RepositoryTest(unittest.TestCase):
         self.assertNotIn("2024-03", two["snapshots"])
         self.assertIn("Ruby", index["types"])
         self.assertIn("Go", index["types"])
+        self.assertEqual(index["authors"][0], {"name": "A. Example", "counts": [3, 1], "total": 4, "repositories": 2})
+        landing = load("index.html")
+        self.assertTrue(landing["overview"])
+        self.assertEqual((landing["unique_authors"], landing["shared_authors"]), (3, 1))
+        self.assertNotIn("snapshots", landing["repositories"][0])
+        for filename in ("index.html", "comparison.html", one["file"], two["file"]):
+            self.assertNotIn("@example.test", (output / filename).read_text(encoding="utf-8").lower())
         for repo in (one, two):
             detail = load(repo["file"])
             self.assertEqual(detail["comparison"], "comparison.html")
+            self.assertEqual(detail["overview_link"], "index.html")
             self.assertEqual(detail["mode"], index["mode"])
             self.assertEqual(detail["head"], repo["head"])
         refused = subprocess.run(argv, capture_output=True, text=True)
@@ -292,8 +300,30 @@ class RepositoryTest(unittest.TestCase):
         self.assertFalse(output.exists())
 
     def test_batch_filenames_reserve_index_and_are_case_insensitive(self):
-        self.assertEqual(list(rr.batch_filenames(["Comparison", "FOO", "foo", "../#"])),
-                         ["comparison-2.html", "foo.html", "foo-2.html", "repository.html"])
+        self.assertEqual(list(rr.batch_filenames(["Comparison", "Index", "FOO", "foo", "../#"])),
+                         ["comparison-2.html", "index-2.html", "foo.html", "foo-2.html", "repository.html"])
+
+    def test_author_comparison_keeps_name_only_and_different_emails_separate(self):
+        first = {("email", "a@example.test"): rr.AuthorTally("Alex", 1, 3), ("name", "pat"): rr.AuthorTally("Pat", 1, 1)}
+        second = {("email", "b@example.test"): rr.AuthorTally("Alex", 2, 2), ("name", "pat"): rr.AuthorTally("Pat", 2, 1)}
+        result = rr.author_comparison([first, second])
+        self.assertEqual({row["name"] for row in result}, {"Alex (1)", "Alex (2)", "Pat (1)", "Pat (2)"})
+        self.assertTrue(all(row["repositories"] == 1 for row in result))
+        self.assertNotIn("@", json.dumps(result))
+
+    def test_pr_comparison_keeps_unavailable_distinct_from_zero(self):
+        self.history()
+        report = self.report()
+        first, last = date.fromisoformat(report["first"]), date.fromisoformat(report["last"])
+        point = {"label": "2023-12", "opened": 1, "merged": 0}
+        pr = {"total": 1, "merged": 0, "open": 1, "points": [point]}
+        reports = [{**report, "pull_requests": value} for value in (pr, None, {"total": 0, "merged": 0, "open": 0, "points": []})]
+        index = rr.comparison_data(reports, ["one.html", "two.html", "three.html"], first, last, "monthly", [{}, {}, {}])
+        one, two, three = index["repositories"]
+        self.assertEqual(index["pr_labels"][0], "2023-12")
+        self.assertEqual(one["pr_points"]["2023-12"], {"opened": 1, "merged": 0})
+        self.assertIsNone(two["prs"])
+        self.assertEqual(three["prs"]["total"], 0)
 
     def test_embedded_data_escapes_repository_text(self):
         label = "</script><img src=x onerror=alert(1)> & text"

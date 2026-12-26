@@ -30,8 +30,16 @@ select { max-width:100%; min-width:7rem; margin:.25rem .7rem .25rem .3rem; paddi
 .repo-filter { display:flex; flex-wrap:wrap; gap:.3rem 1rem; border:1px solid var(--border); border-radius:8px; margin:.8rem 0 0; padding:.4rem .65rem .65rem; }
 .repo-filter label { font-weight:400; overflow-wrap:anywhere; }
 .repo-filter input { margin-right:.35rem; }
-#back-link { display:inline-block; margin-bottom:.65rem; }
-#back-link[hidden] { display:none; }
+.page-nav { display:flex; flex-wrap:wrap; gap:.35rem 1rem; margin:.35rem 0 .7rem; }
+.page-nav[hidden], .page-nav a[hidden] { display:none; }
+input[type=search], button { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:.32rem .5rem; font:inherit; }
+input[type=search] { margin:.25rem .7rem .25rem .3rem; max-width:100%; }
+button { cursor:pointer; }
+button:disabled { opacity:.55; cursor:default; }
+#author-range { margin:0 .6rem; }
+#author-matrix th, #author-matrix td { min-width:7rem; }
+#author-matrix th:first-child, #author-matrix td:first-child { position:sticky; left:0; z-index:1; min-width:12rem; background:var(--surface); }
+#author-matrix th:first-child { z-index:2; }
 .plot { overflow-x:auto; }
 .plot svg { display:block; width:100%; min-width:420px; height:auto; margin:0 auto; }
 .plot svg text { fill:var(--muted); font:13px system-ui,sans-serif; }
@@ -56,7 +64,7 @@ a { color:var(--accent); }
 <main>
 <noscript><p class="warning">Enable JavaScript in your browser to view this offline report.</p></noscript>
 <div id="repository-view" hidden>
-<header><a id="back-link" hidden>← Repository comparison</a><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
+<header><nav class="page-nav" aria-label="Batch reports" id="repo-nav" hidden><a id="overview-link" hidden>← Report overview</a><a id="back-link" hidden>Repository comparison</a></nav><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
 <section aria-labelledby="overview"><h2 id="overview">At a glance</h2><dl class="stats" id="repo-stats"></dl><p id="coverage" class="muted"></p></section>
 <section aria-labelledby="project-heading"><h2 id="project-heading">Project types</h2><p class="muted">Inferred from files in the latest snapshot. A repository can match more than one type.</p><div id="projects" class="project-grid"></div></section>
 <section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">End-of-period snapshots on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
@@ -65,13 +73,23 @@ a { color:var(--accent); }
 <section aria-labelledby="pr-heading"><h2 id="pr-heading">Pull requests</h2><div id="prs"></div></section>
 <section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot and activity data</summary><div id="period-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Periods use UTC committer dates and calendar boundaries (weeks start Monday). The first and last periods can be partial. A snapshot takes the furthest commit along the first-parent chain dated before the next period starts. Periods before any qualifying snapshot show a gap; periods without a change carry the last snapshot forward.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
 </div>
+<div id="overview-view" hidden>
+<header><div class="eyebrow">Git repository reports</div><h1>Repository reports overview</h1><p id="overview-scope" class="muted"></p><nav class="page-nav" aria-label="Comparison views"><a href="comparison.html">Full comparison</a><a href="comparison.html#author-comparison">Compare authors</a><a href="comparison.html#pr-comparison">Compare pull requests</a></nav></header>
+<section aria-labelledby="batch-summary-heading"><h2 id="batch-summary-heading">At a glance</h2><dl class="stats" id="batch-stats"></dl><p id="batch-coverage" class="muted"></p></section>
+<section aria-labelledby="batch-repos-heading"><h2 id="batch-repos-heading">Individual repository reports</h2><div id="batch-summary"></div></section>
+</div>
 <div id="comparison-view" hidden>
-<header><div class="eyebrow">Git repository reports</div><h1>Repository comparison</h1><p id="comparison-scope" class="muted"></p></header>
+<header><nav class="page-nav" aria-label="Report sections"><a href="index.html">← Report overview</a><a href="#compare-trends-heading">Repository trends</a><a href="#author-comparison">Authors</a><a href="#pr-comparison">Pull requests</a></nav><div class="eyebrow">Git repository reports</div><h1>Repository comparison</h1><p id="comparison-scope" class="muted"></p></header>
 <section aria-labelledby="compare-summary-heading"><h2 id="compare-summary-heading">Repositories at a glance</h2><p class="muted">Size is measured at each repository’s latest snapshot. Commit and contributor totals cover each repository’s available history. PRs cover the entire repository when fetched, independent of the selected ref.</p><div id="compare-summary"></div></section>
 <section aria-labelledby="compare-trends-heading"><h2 id="compare-trends-heading">Compare trends</h2><p class="muted">Repositories share a UTC calendar. Points outside a repository’s available history are blank; the first and last periods can be partial.</p>
 <fieldset class="repo-filter" id="repo-filter"><legend>Show repositories</legend></fieldset>
 <div class="controls"><label for="compare-metric">Metric</label><select id="compare-metric"><option value="source_lines">Source lines</option><option value="lines">All text lines</option><option value="files">Tracked files</option><option value="commits">Commits</option><option value="merges">Merge commits</option><option value="contributors">Active contributors</option><option value="type-lines">Lines by file type</option><option value="type-files">Files by file type</option></select><span id="compare-type-control" hidden><label for="compare-type">Type</label><select id="compare-type"></select></span></div>
 <div id="compare-chart" aria-live="polite"></div><details><summary>Period values</summary><div id="compare-periods"></div></details></section>
+<section id="author-comparison" aria-labelledby="author-comparison-heading"><h2 id="author-comparison-heading">Authors across repositories</h2><p class="muted">Each cell is the number of commits an author made that are reachable from the selected ref. “—” means no contributions to that repository. We match authors by mailmapped email without displaying it. The same person can appear more than once if they used different addresses; name-only matches never merge across repos.</p>
+<div class="controls"><label for="author-search">Author</label><input id="author-search" type="search" placeholder="Search names"><label for="author-repo">Filter</label><select id="author-repo"><option value="all">All repositories</option><option value="shared">Contributed to 2+ repositories</option></select><label for="author-sort">Sort</label><select id="author-sort"><option value="commits">Most commits</option><option value="repositories">Most repositories</option><option value="name">Author name</option></select></div>
+<div id="author-matrix"></div><button id="author-prev" type="button">Previous</button><span id="author-range" aria-live="polite"></span><button id="author-next" type="button">Next</button></section>
+<section id="pr-comparison" aria-labelledby="pr-comparison-heading"><h2 id="pr-comparison-heading">Pull requests across repositories</h2><p class="muted">PRs are repository-wide, not filtered to a Git ref. Merge share is merged PRs divided by all closed PRs. Period charts count opens by creation date and merges by merge date; they may count different PRs in the same period.</p><div id="compare-pr-summary"></div>
+<div id="pr-controls" hidden><fieldset id="pr-repo-filter" class="repo-filter"><legend>Show repositories</legend></fieldset><div class="controls"><label for="pr-metric">PR trend</label><select id="pr-metric"><option value="opened">Opened</option><option value="merged">Merged</option></select></div></div><div id="compare-pr-chart"></div><details id="compare-pr-details" hidden><summary>Period values</summary><div id="compare-pr-periods"></div></details></section>
 </div>
 </main>
 <script type="application/json" id="report-data">__REPO_REPORT_DATA__</script>
@@ -181,10 +199,12 @@ function showRepository() {
 byId('repository-view').hidden = false;
 const points = data.snapshots;
 const latest = points[points.length - 1];
-if (data.comparison) {
-  const back = byId('back-link');
-  back.href = data.comparison;
-  back.hidden = false;
+for (const [id, url] of [['back-link', data.comparison], ['overview-link', data.overview_link]]) {
+  if (!url) continue;
+  const link = byId(id);
+  link.href = url;
+  link.hidden = false;
+  byId('repo-nav').hidden = false;
 }
 text('name', data.name);
 document.title = `${data.name} · Git repository report`;
@@ -262,33 +282,57 @@ else {
 }
 }
 
-function showComparison() {
-  byId('comparison-view').hidden = false;
-  document.title = 'Git repository comparison';
-  text('comparison-scope', `${data.repositories.length} repositories · ${data.mode} periods · ${data.labels[0]} to ${data.labels.at(-1)}`);
+function repositoryLink(repo) {
+  const link = el('a', repo.label); link.href = repo.file;
+  return link;
+}
+function batchScope() {
+  return `${data.repositories.length} repositories · ${data.mode} periods · ${data.labels[0]} to ${data.labels.at(-1)}`;
+}
+function repoSummary(root) {
   const hasPrs = data.repositories.some(repo => repo.prs != null);
   const headings = ['Repository','Project types','History (UTC)','Tracked files','Source lines','All text lines','Commits','Contributors'];
   if (hasPrs) headings.push('PRs','Merged PRs','Open PRs');
-  table(byId('compare-summary'), headings, data.repositories.map(repo => {
-    const link = el('a', repo.label); link.href = repo.file;
-    const title = el('div'); title.append(link);
+  table(root, headings, data.repositories.map(repo => {
+    const title = el('div'); title.append(repositoryLink(repo));
     el('div', `${repo.ref} @ ${repo.head.slice(0,12)}`, title).className = 'muted';
     const coverage = `${repo.first} to ${repo.last}${repo.shallow ? ' (shallow)' : ''}`;
     const row = [title, repo.projects.join(', ') || 'Not detected', coverage, repo.files, repo.source_lines, repo.lines, repo.commits, repo.contributors];
     if (hasPrs) row.push(repo.prs?.total, repo.prs?.merged, repo.prs?.open);
     return row;
   }));
+}
+function showOverview() {
+  byId('overview-view').hidden = false;
+  document.title = 'Git repository reports overview';
+  text('overview-scope', batchScope());
+  const totaled = field => data.repositories.reduce((total, repo) => total + repo[field], 0);
+  const prs = data.repositories.filter(repo => repo.prs != null);
+  stats(byId('batch-stats'), [['Repositories',data.repositories.length],['Tracked files',totaled('files')],
+    ['Source lines',totaled('source_lines')],['Commits',totaled('commits')],['Author identities',data.unique_authors],
+    ['Authors in 2+ repos',data.shared_authors],['Pull requests',prs.length ? prs.reduce((total, repo) => total + repo.prs.total, 0) : null]]);
+  text('batch-coverage', `PR data available for ${fmt(prs.length)} of ${fmt(data.repositories.length)} repositories. File, line and commit totals are summed per repository; shared history can count in more than one repo. Author identities are matched by mailmapped email where available.`);
+  repoSummary(byId('batch-summary'));
+}
+function addRepoFilters(root, repos, onChange) {
+  return repos.map(repo => {
+    const label = el('label', null, root);
+    const checkbox = el('input', null, label); checkbox.type = 'checkbox'; checkbox.checked = true;
+    label.append(repo.label);
+    checkbox.addEventListener('change', onChange);
+    return checkbox;
+  });
+}
+function showComparison() {
+  byId('comparison-view').hidden = false;
+  document.title = 'Git repository comparison';
+  text('comparison-scope', batchScope());
+  repoSummary(byId('compare-summary'));
   const metric = byId('compare-metric');
   const type = byId('compare-type');
   for (const kind of data.types) el('option', kind, type).value = kind;
   for (const option of metric.options) if (option.value.startsWith('type-')) option.disabled = !data.types.length;
-  const filters = data.repositories.map(repo => {
-    const label = el('label', null, byId('repo-filter'));
-    const checkbox = el('input', null, label); checkbox.type = 'checkbox'; checkbox.checked = true;
-    label.append(repo.label);
-    checkbox.addEventListener('change', redraw);
-    return checkbox;
-  });
+  const filters = addRepoFilters(byId('repo-filter'), data.repositories, redraw);
   function value(repo, label) {
     const point = repo.snapshots[label];
     if (!point) return null;
@@ -311,9 +355,71 @@ function showComparison() {
   metric.addEventListener('change', redraw);
   type.addEventListener('change', redraw);
   redraw();
+  buildAuthorComparison();
+  buildPrComparison();
+  if (typeof location !== 'undefined' && location.hash) byId(location.hash.slice(1))?.scrollIntoView();
+}
+function buildAuthorComparison() {
+  const search = byId('author-search'), repoSelect = byId('author-repo'), sort = byId('author-sort');
+  data.repositories.forEach((repo,i) => { el('option', repo.label, repoSelect).value = String(i); });
+  const prev = byId('author-prev'), next = byId('author-next');
+  const headings = ['Author','Repositories','Total commits', ...data.repositories.map(repo => repo.label)];
+  let page = 0;
+  const pageSize = 40;
+  function redraw() {
+    const query = search.value.trim().toLocaleLowerCase();
+    const selection = repoSelect.value;
+    const rows = data.authors.filter(author => author.name.toLocaleLowerCase().includes(query) &&
+      (selection === 'all' || (selection === 'shared' ? author.repositories > 1 : author.counts[Number(selection)] > 0)));
+    if (sort.value === 'name') rows.sort((a,b) => a.name.localeCompare(b.name) || b.total - a.total);
+    if (sort.value === 'repositories') rows.sort((a,b) => b.repositories - a.repositories || b.total - a.total);
+    const start = page * pageSize, end = Math.min(start + pageSize, rows.length);
+    table(byId('author-matrix'), headings, rows.slice(start, end).map(author => [author.name, author.repositories,
+      author.total, ...author.counts.map(count => count || null)]));
+    text('author-range', rows.length ? `${fmt(start + 1)}–${fmt(end)} of ${fmt(rows.length)}` : '0 matching authors');
+    prev.disabled = page === 0;
+    next.disabled = end >= rows.length;
+  }
+  function reset() { page = 0; redraw(); }
+  search.addEventListener('input', reset);
+  repoSelect.addEventListener('change', reset);
+  sort.addEventListener('change', reset);
+  prev.addEventListener('click', () => { if (!prev.disabled) { page--; redraw(); } });
+  next.addEventListener('click', () => { if (!next.disabled) { page++; redraw(); } });
+  redraw();
+}
+function buildPrComparison() {
+  const repositories = data.repositories.filter(repo => repo.prs != null);
+  if (!repositories.length) {
+    el('p', 'Pull-request data is unavailable. Use --github-prs to fetch it for a batch.', byId('compare-pr-summary')).className = 'muted';
+    return;
+  }
+  const percent = new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1});
+  table(byId('compare-pr-summary'), ['Repository','Total PRs','Merged','Open','Closed unmerged','Merge share'], data.repositories.map(repo => {
+    const link = repositoryLink(repo);
+    if (!repo.prs) return [link, 'Not available', null, null, null, null];
+    const {total, merged, open} = repo.prs;
+    const closed = total - open;
+    return [link, total, merged, open, closed - merged, closed > 0 ? percent.format(merged / closed) : null];
+  }));
+  if (!data.pr_labels.length) return;
+  byId('pr-controls').hidden = false;
+  byId('compare-pr-details').hidden = false;
+  const metric = byId('pr-metric');
+  const filters = addRepoFilters(byId('pr-repo-filter'), repositories, redraw);
+  function redraw() {
+    const series = repositories.flatMap((repo,i) => filters[i].checked ? [{label:repo.label,
+      style:data.repositories.indexOf(repo), values:data.pr_labels.map(label => repo.pr_points[label]?.[metric.value] ?? null)}] : []);
+    graph(byId('compare-pr-chart'), data.pr_labels, series, `Pull requests ${metric.value} by repository`);
+    table(byId('compare-pr-periods'), ['Period', ...series.map(s => s.label)],
+          series.length ? data.pr_labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
+  }
+  metric.addEventListener('change', redraw);
+  redraw();
 }
 
-if (data.repositories) showComparison();
+if (data.overview) showOverview();
+else if (data.repositories) showComparison();
 else showRepository();
 </script>
 </body>

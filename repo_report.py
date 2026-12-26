@@ -116,7 +116,8 @@ class Commit:
 
     @property
     def author(self):
-        return self.email.casefold() or self.name.casefold() or "(unknown)"
+        email = self.email.strip().casefold()
+        return ("email", email) if email else ("name", self.name.casefold())
 
 
 def read_commits(git, head):
@@ -387,20 +388,36 @@ def analyze(git, name, ref, granularity, max_bytes):
     return analyze_history(git, name, ref, history, mode, max_bytes)
 
 
-def analyze_history(git, name, ref, history, mode, max_bytes):
+@dataclass
+class AuthorTally:
+    name: str
+    last: int
+    commits: int = 0
+
+
+def author_rollup(history):
+    authors = {}
+    for _, commit in history.days:
+        key = commit.author
+        if key not in authors:
+            authors[key] = AuthorTally(commit.name or "(unknown)", commit.timestamp)
+        entry = authors[key]
+        if commit.name and (entry.name == "(unknown)" or
+                            (commit.timestamp, commit.name) > (entry.last, entry.name)):
+            entry.name, entry.last = commit.name, commit.timestamp
+        entry.commits += 1
+    return authors
+
+
+def analyze_history(git, name, ref, history, mode, max_bytes, *, identities=None):
     head, days, first, last = history.head, history.days, history.first, history.last
     mainline = first_parent_history((commit for _, commit in days), head)
     activity = defaultdict(lambda: {"commits": 0, "merges": 0, "authors": set()})
-    author_counts = Counter()
-    author_names = {}
     for day, commit in days:
         bucket = activity[bucket_start(day, mode)]
         bucket["commits"] += 1
         bucket["merges"] += len(commit.parents) > 1
         bucket["authors"].add(commit.author)
-        author_counts[commit.author] += 1
-        if commit.author not in author_names or author_names[commit.author][0] < commit.timestamp:
-            author_names[commit.author] = (commit.timestamp, commit.name, commit.email)
 
     # A skewed commit clock must not move snapshots backward along the first-parent chain.
     ordered = sorted((commit.day, index) for index, commit in enumerate(mainline))
@@ -433,8 +450,11 @@ def analyze_history(git, name, ref, history, mode, max_bytes):
         projects = detect_projects(latest_entries, blobs)
 
     latest = snapshots[-1]
-    authors = [{"name": author_names[key][1] or "(unknown)", "commits": count}
-               for key, count in sorted(author_counts.items(), key=lambda item: (-item[1], author_names[item[0]][1].casefold(), item[0]))]
+    rollup = author_rollup(history)
+    if identities is not None:
+        identities.update(rollup)
+    authors = [{"name": entry.name, "commits": entry.commits}
+               for _, entry in sorted(rollup.items(), key=lambda item: (-item[1].commits, item[1].name.casefold(), item[0]))]
     return {
         "name": name, "ref": ref, "head": head, "first": first.isoformat(), "last": last.isoformat(),
         "mode": mode, "shallow": git.call("rev-parse", "--is-shallow-repository").strip() == b"true",
@@ -560,7 +580,7 @@ def write_report(output, page, force):
 
 
 def batch_filenames(names):
-    used = {"comparison"}
+    used = {"comparison", "index"}
     for name in names:
         slug = re.sub(r"[^a-z0-9._-]+", "-", name.lower()).strip(".-_")[:72] or "repository"
         key = slug
@@ -572,10 +592,36 @@ def batch_filenames(names):
         yield f"{key}.html"
 
 
-def comparison_data(reports, filenames, first, last, mode):
+def author_comparison(identities):
+    grouped = {}
+    for column, authors in enumerate(identities):
+        for (kind, key), author in authors.items():
+            # Name-only identities cannot be matched reliably across repositories.
+            identity = (kind, key, column if kind == "name" else -1)
+            if identity not in grouped:
+                grouped[identity] = {"name": author.name, "last": author.last, "counts": [0] * len(identities)}
+            entry = grouped[identity]
+            entry["counts"][column] = author.commits
+            if author.name != "(unknown)" and (entry["name"] == "(unknown)" or author.last > entry["last"]):
+                entry.update(name=author.name, last=author.last)
+    rows = [{"name": entry["name"], "counts": entry["counts"], "total": sum(entry["counts"]),
+             "repositories": sum(count > 0 for count in entry["counts"])} for entry in grouped.values()]
+    rows.sort(key=lambda row: (-row["total"], row["name"].casefold(), row["counts"]))
+    duplicates = Counter(row["name"].casefold() for row in rows)
+    seen = Counter()
+    for row in rows:
+        name = row["name"].casefold()
+        if duplicates[name] > 1:
+            seen[name] += 1
+            row["name"] += f" ({seen[name]})"
+    return rows
+
+
+def comparison_data(reports, filenames, first, last, mode, identities):
     labels = [label for _, _, label in buckets(first, last, mode)]
     types = defaultdict(int)
     repositories = []
+    pr_labels = set()
     seen_names = set()
     for report, filename in zip(reports, filenames):
         name = report["name"]
@@ -589,25 +635,54 @@ def comparison_data(reports, filenames, first, last, mode):
         for kind in report["types"]:
             types[kind] += last_point["types"].get(kind, {}).get("lines", 0)
         pr = report["pull_requests"]
+        pr_points = {p["label"]: {k: p[k] for k in ("opened", "merged")} for p in pr["points"]} if pr else {}
+        pr_labels.update(pr_points)
         repositories.append({
             "label": label, "file": filename,
             **{key: report[key] for key in ("head", "ref", "first", "last", "shallow", "commits", "contributors")},
             **{key: last_point[key] for key in ("files", "source_lines", "lines")},
             "projects": [project["kind"] for project in report["projects"]],
             "prs": None if pr is None else {key: pr[key] for key in ("total", "merged", "open")},
+            "pr_points": pr_points,
             "snapshots": {p["label"]: {k: p[k] for k in ("commits", "merges", "contributors", "files", "lines", "source_lines", "types") if k in p}
                           for p in report["snapshots"]},
         })
     return {"mode": mode, "labels": labels, "repositories": repositories,
+            "pr_labels": sorted(set(labels).union(pr_labels)) if pr_labels else [],
+            "authors": author_comparison(identities),
             "types": sorted(types, key=lambda kind: (-types[kind], kind.casefold(), kind))}
+
+
+def overview_data(comparison):
+    repositories = [{key: value for key, value in repo.items() if key not in ("snapshots", "pr_points")}
+                    for repo in comparison["repositories"]]
+    return {"overview": True, "mode": comparison["mode"], "labels": comparison["labels"],
+            "repositories": repositories, "unique_authors": len(comparison["authors"]),
+            "shared_authors": sum(author["repositories"] > 1 for author in comparison["authors"])}
+
+
+def write_batch_reports(folder, reports, filenames, comparison, force):
+    paths = [folder / filename for filename in filenames]
+    pages = [render({**report, "comparison": "comparison.html", "overview_link": "index.html"}) for report in reports]
+    comparison_page = render(comparison)
+    overview_page = render(overview_data(comparison))
+    for path, page in zip(paths, pages):
+        write_report(path, page, force)
+        print(f"Report: {path.resolve()}")
+    comparison_path = folder / "comparison.html"
+    write_report(comparison_path, comparison_page, force)
+    print(f"Comparison: {comparison_path.resolve()}")
+    overview_path = folder / "index.html"
+    write_report(overview_path, overview_page, force)
+    print(f"Overview: {overview_path.resolve()}")
 
 
 def run_batch(args):
     folder = (args.output_dir or Path("reports")).expanduser()
-    index = folder / "comparison.html"
-    check_output(index, args.force)
+    for filename in ("index.html", "comparison.html"):
+        check_output(folder / filename, args.force)
     max_bytes = args.max_blob_mib * 1024 * 1024
-    reports = []
+    reports, identities = [], []
     with ExitStack() as stack:
         repositories = []
         for source in args.repo:
@@ -626,20 +701,16 @@ def run_batch(args):
             check_output(path, args.force)
         for git, name, history in repositories:
             print(f"Analyzing {name} ({mode})", file=sys.stderr)
+            author_ids = {}
             try:
-                report = analyze_history(git, name, args.ref, history, mode, max_bytes)
+                report = analyze_history(git, name, args.ref, history, mode, max_bytes, identities=author_ids)
             except (ReportError, OSError, ValueError) as exc:
                 raise ReportError(f"Could not analyze {name}: {exc}") from exc
             add_pull_requests(report, git, args)
-            report["comparison"] = index.name
             reports.append(report)
-    pages = [render(report) for report in reports]
-    comparison = render(comparison_data(reports, filenames, first, last, mode))
-    for path, page in zip(paths, pages):
-        write_report(path, page, args.force)
-        print(f"Report: {path.resolve()}")
-    write_report(index, comparison, args.force)
-    print(f"Comparison: {index.resolve()}")
+            identities.append(author_ids)
+    comparison = comparison_data(reports, filenames, first, last, mode, identities)
+    write_batch_reports(folder, reports, filenames, comparison, args.force)
 
 
 def main(argv=None):
