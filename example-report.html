@@ -50,7 +50,7 @@ button:disabled { opacity:.55; cursor:default; }
 table { width:100%; border-collapse:collapse; text-align:left; font-size:.9rem; }
 th,td { padding:.4rem .55rem; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 thead th { position:sticky; top:0; background:var(--surface); }
-td.number { text-align:right; font-variant-numeric:tabular-nums; }
+th.number, td.number { text-align:right; font-variant-numeric:tabular-nums; }
 summary { cursor:pointer; font-weight:650; }
 details { margin-top:.65rem; }
 a { color:var(--accent); }
@@ -129,24 +129,30 @@ function stats(root, values) {
     el('dt', label, item); el('dd', fmt(value), item);
   }
 }
+const numberColumn = label => ({label, numeric:true});
 function table(root, headings, rows) {
   root.replaceChildren();
   if (!rows.length) { el('p', 'No data available.', root).className = 'muted'; return; }
+  const columns = headings.map(heading => typeof heading === 'string' ? {label:heading} : heading);
   const wrap = el('div', null, root); wrap.className = 'table-wrap';
   // The scroll region has a label and remains usable without a mouse.
-  wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', headings.join(', '));
+  wrap.tabIndex = 0; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', columns.map(c => c.label).join(', '));
   const t = el('table', null, wrap);
   const header = el('tr', null, el('thead', null, t));
-  for (const heading of headings) el('th', heading, header).scope = 'col';
+  for (const column of columns) {
+    const th = el('th', column.label, header);
+    th.scope = 'col';
+    if (column.numeric) th.className = 'number';
+  }
   const body = el('tbody', null, t);
   for (const row of rows) {
     const tr = el('tr', null, body);
-    for (const value of row) {
+    row.forEach((value,i) => {
       const td = el('td', null, tr);
+      if (columns[i].numeric) td.className = 'number';
       if (value instanceof Node) td.append(value);
-      else if (typeof value === 'number') { td.textContent = fmt(value); td.className = 'number'; }
-      else td.textContent = value ?? '—';
-    }
+      else td.textContent = typeof value === 'number' ? fmt(value) : value ?? '—';
+    });
   }
 }
 function graph(root, labels, series, description, {format = fmt, minMax = 0} = {}) {
@@ -335,9 +341,9 @@ function buildType() {
     graph(chart, labels, chartSeries, `${data.mode} ${metric} by file type ${scale}`,
           normalized ? {format:value => percent.format(value / 100), minMax:100} : {});
   }
-  table(byId('type-peaks'), ['Type','Top-five snapshots','Peak period','Peak count','Latest count','Change from peak'],
+  table(byId('type-peaks'), ['Type',numberColumn('Top-five snapshots'),'Peak period',...['Peak count','Latest count','Change from peak'].map(numberColumn)],
         series.map(s => [s.label, s.topFivePeriods, s.peakLabel, s.peak, s.current, s.peak ? fromPeak.format(-s.drop / s.peak) : null]));
-  table(byId('type-history'), ['Period', ...series.map(s => s.label)],
+  table(byId('type-history'), ['Period', ...series.map(s => numberColumn(s.label))],
         series.length ? points.map((p,i) => [p.label, ...series.map(s => s.values[i])]) : []);
 }
 function buildActivity() {
@@ -350,10 +356,10 @@ byId('size-metric').addEventListener('change', buildSize);
 for (const control of [typeMetric, typeSelect, overlay, typeScale]) control.addEventListener('change', buildType);
 byId('activity-metric').addEventListener('change', buildActivity);
 buildSize(); buildType(); buildActivity();
-table(byId('type-table'), ['Type','Tracked files','Physical lines'], data.types.filter(kind => latest.types[kind]).map(kind => [kind, latest.types[kind].files, latest.types[kind].lines]));
+table(byId('type-table'), ['Type',numberColumn('Tracked files'),numberColumn('Physical lines')], data.types.filter(kind => latest.types[kind]).map(kind => [kind, latest.types[kind].files, latest.types[kind].lines]));
 text('author-summary', `${fmt(data.contributors)} contributors`);
-table(byId('authors'), ['Author','Commits'], data.authors.map(author => [author.name, author.commits]));
-table(byId('period-table'), ['Period','Snapshot','Files','Source lines','All text lines','Commits','Merges','Active contributors'],
+table(byId('authors'), ['Author',numberColumn('Commits')], data.authors.map(author => [author.name, author.commits]));
+table(byId('period-table'), ['Period','Snapshot',...['Files','Source lines','All text lines','Commits','Merges','Active contributors'].map(numberColumn)],
       points.map(p => [p.label, p.snapshot ? `${p.snapshot.slice(0,12)} · ${p.snapshot_date}` : null, p.files, p.source_lines, p.lines, p.commits, p.merges, p.contributors]));
 
 const pr = data.pull_requests, prRoot = byId('prs');
@@ -383,8 +389,8 @@ function batchScope() {
 }
 function repoSummary(root) {
   const hasPrs = data.repositories.some(repo => repo.prs != null);
-  const headings = ['Repository','Project types','History (UTC)','Tracked files','Source lines','All text lines','Commits','Contributors'];
-  if (hasPrs) headings.push('PRs','Merged PRs','Open PRs');
+  const headings = ['Repository','Project types','History (UTC)',...['Tracked files','Source lines','All text lines','Commits','Contributors'].map(numberColumn)];
+  if (hasPrs) headings.push(...['PRs','Merged PRs','Open PRs'].map(numberColumn));
   table(root, headings, data.repositories.map(repo => {
     const title = el('div'); title.append(repositoryLink(repo));
     const trends = el('div', null, title);
@@ -443,7 +449,7 @@ function showComparison() {
     }] : []);
     const description = `${metric.selectedOptions[0].textContent}${byType ? ': ' + type.value : ''} by repository`;
     graph(byId('compare-chart'), data.labels, series, description);
-    table(byId('compare-periods'), ['Period', ...series.map(s => s.label)],
+    table(byId('compare-periods'), ['Period', ...series.map(s => numberColumn(s.label))],
           series.length ? data.labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
   }
   metric.addEventListener('change', redraw);
@@ -457,7 +463,7 @@ function buildAuthorComparison() {
   const search = byId('author-search'), repoSelect = byId('author-repo'), sort = byId('author-sort');
   data.repositories.forEach((repo,i) => { el('option', repo.label, repoSelect).value = String(i); });
   const prev = byId('author-prev'), next = byId('author-next');
-  const headings = ['Author','Repositories','Total commits', ...data.repositories.map(repo => repo.label)];
+  const headings = ['Author',numberColumn('Repositories'),numberColumn('Total commits'), ...data.repositories.map(repo => numberColumn(repo.label))];
   let page = 0;
   const pageSize = 40;
   function redraw() {
@@ -489,7 +495,7 @@ function buildPrComparison() {
     return;
   }
   const percent = new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1});
-  table(byId('compare-pr-summary'), ['Repository','Total PRs','Merged','Open','Closed unmerged','Merge share'], data.repositories.map(repo => {
+  table(byId('compare-pr-summary'), ['Repository',...['Total PRs','Merged','Open','Closed unmerged','Merge share'].map(numberColumn)], data.repositories.map(repo => {
     const link = repositoryLink(repo);
     if (!repo.prs) return [link, 'Not available', null, null, null, null];
     const {total, merged, open} = repo.prs;
@@ -505,7 +511,7 @@ function buildPrComparison() {
     const series = repositories.flatMap((repo,i) => filters[i].checked ? [{label:repo.label,
       style:data.repositories.indexOf(repo), values:data.pr_labels.map(label => repo.pr_points[label]?.[metric.value] ?? null)}] : []);
     graph(byId('compare-pr-chart'), data.pr_labels, series, `Pull requests ${metric.value} by repository`);
-    table(byId('compare-pr-periods'), ['Period', ...series.map(s => s.label)],
+    table(byId('compare-pr-periods'), ['Period', ...series.map(s => numberColumn(s.label))],
           series.length ? data.pr_labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
   }
   metric.addEventListener('change', redraw);
