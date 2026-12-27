@@ -181,6 +181,23 @@ def buckets(first, last, mode):
         start = until
 
 
+def checkpoint_dates(first, last, mode):
+    yield first
+    for start, _, _ in buckets(first, last, mode):
+        if first < start < last:
+            yield start
+    if first != last:
+        yield last
+
+
+def activity_periods(first, last, mode):
+    for start, until, label in buckets(first, last, mode):
+        end = until - timedelta(days=1)
+        point = {"label": label, "start": max(first, start).isoformat(), "end": min(last, end).isoformat(),
+                 "partial": first > start or last < end}
+        yield start, point
+
+
 @dataclass(frozen=True)
 class BlobStats:
     lines: int = 0
@@ -434,9 +451,15 @@ def analyze_history(git, name, ref, history, mode, max_bytes, *, identities=None
     latest_entries = list(tree_entries(git, latest_tree))
     all_types = set()
     with BlobReader(git, max_bytes) as blobs:
-        for start, until, label in buckets(first, last, mode):
-            position = bisect.bisect_left(prior_dates, until) - 1
-            snapshot = {"label": label, "start": start.isoformat(), "snapshot": None, "snapshot_date": None}
+        for day in checkpoint_dates(first, last, mode):
+            # Start and tip include the endpoint day. Interior dates are at UTC midnight.
+            if day == last:
+                position = len(prior_dates) - 1
+            elif day == first:
+                position = bisect.bisect_right(prior_dates, day) - 1
+            else:
+                position = bisect.bisect_left(prior_dates, day) - 1
+            snapshot = {"label": day.isoformat(), "snapshot": None, "snapshot_date": None}
             if position >= 0:
                 commit = mainline[highest_indices[position]]
                 if commit.tree not in totals_by_tree:
@@ -444,11 +467,14 @@ def analyze_history(git, name, ref, history, mode, max_bytes, *, identities=None
                     totals_by_tree[commit.tree] = measure_tree(entries, blobs)
                 snapshot.update(totals_by_tree[commit.tree], snapshot=decoded(commit.oid), snapshot_date=commit.day.isoformat())
                 all_types.update(snapshot["types"])
-            bucket = activity[start]
-            snapshot.update(commits=bucket["commits"], merges=bucket["merges"], contributors=len(bucket["authors"]))
             snapshots.append(snapshot)
         projects = detect_projects(latest_entries, blobs)
 
+    periods = []
+    for start, period in activity_periods(first, last, mode):
+        bucket = activity[start]
+        periods.append({**period, "commits": bucket["commits"], "merges": bucket["merges"],
+                        "contributors": len(bucket["authors"])})
     latest = snapshots[-1]
     rollup = author_rollup(history)
     if identities is not None:
@@ -459,8 +485,8 @@ def analyze_history(git, name, ref, history, mode, max_bytes, *, identities=None
         "name": name, "ref": ref, "head": head, "first": first.isoformat(), "last": last.isoformat(),
         "mode": mode, "shallow": git.call("rev-parse", "--is-shallow-repository").strip() == b"true",
         "max_blob_mib": max_bytes // (1024 * 1024), "commits": len(days),
-        "merges": sum(point["merges"] for point in snapshots), "contributors": len(authors),
-        "authors": authors, "projects": projects, "snapshots": snapshots,
+        "merges": sum(point["merges"] for point in periods), "contributors": len(authors),
+        "authors": authors, "projects": projects, "snapshots": snapshots, "activity": periods,
         "types": sorted(all_types, key=lambda kind: (-latest["types"].get(kind, {}).get("lines", 0),
                                                      -latest["types"].get(kind, {}).get("files", 0), kind.casefold(), kind)),
     }
@@ -503,8 +529,8 @@ def pull_requests(git, override, mode, host="github.com"):
             day = github_date(row["merged_at"])
             dates.append(day)
             merged[bucket_start(day, mode)] += 1
-    points = [{"label": label, "opened": opened[start], "merged": merged[start]}
-              for start, _, label in buckets(min(dates), max(dates), mode)] if dates else []
+    points = [{**period, "opened": opened[start], "merged": merged[start]}
+              for start, period in activity_periods(min(dates), max(dates), mode)] if dates else []
     recent = [{"number": row["number"], "title": row["title"],
                "state": "merged" if row["merged_at"] else row["state"],
                "opened": github_date(row["created_at"]).isoformat()}
@@ -618,10 +644,11 @@ def author_comparison(identities):
 
 
 def comparison_data(reports, filenames, first, last, mode, identities):
-    labels = [label for _, _, label in buckets(first, last, mode)]
+    labels = set()
+    activity_labels = set()
+    pr_labels = set()
     types = defaultdict(int)
     repositories = []
-    pr_labels = set()
     seen_names = set()
     for report, filename in zip(reports, filenames):
         name = report["name"]
@@ -635,7 +662,12 @@ def comparison_data(reports, filenames, first, last, mode, identities):
         for kind in report["types"]:
             types[kind] += last_point["types"].get(kind, {}).get("lines", 0)
         pr = report["pull_requests"]
-        pr_points = {p["label"]: {k: p[k] for k in ("opened", "merged")} for p in pr["points"]} if pr else {}
+        pr_points = {p["start"]: p for p in pr["points"]} if pr else {}
+        snapshots = {p["label"]: {k: p[k] for k in ("files", "lines", "source_lines", "types") if k in p}
+                     for p in report["snapshots"]}
+        activity = {p["start"]: p for p in report["activity"]}
+        labels.update(snapshots)
+        activity_labels.update(activity)
         pr_labels.update(pr_points)
         repositories.append({
             "label": label, "file": filename,
@@ -644,19 +676,21 @@ def comparison_data(reports, filenames, first, last, mode, identities):
             "projects": [project["kind"] for project in report["projects"]],
             "prs": None if pr is None else {key: pr[key] for key in ("total", "merged", "open")},
             "pr_points": pr_points,
-            "snapshots": {p["label"]: {k: p[k] for k in ("commits", "merges", "contributors", "files", "lines", "source_lines", "types") if k in p}
-                          for p in report["snapshots"]},
+            "snapshots": snapshots,
+            "activity": activity,
         })
-    return {"mode": mode, "labels": labels, "repositories": repositories,
-            "pr_labels": sorted(set(labels).union(pr_labels)) if pr_labels else [],
+    pr_end = max((p["end"] for repo in repositories for p in repo["pr_points"].values()), default=None)
+    return {"mode": mode, "labels": sorted(labels), "activity_labels": sorted(activity_labels),
+            "bounds": [first.isoformat(), last.isoformat()], "repositories": repositories,
+            "pr_labels": sorted(pr_labels), "pr_end": pr_end,
             "authors": author_comparison(identities),
             "types": sorted(types, key=lambda kind: (-types[kind], kind.casefold(), kind))}
 
 
 def overview_data(comparison):
-    repositories = [{key: value for key, value in repo.items() if key not in ("snapshots", "pr_points")}
+    repositories = [{key: value for key, value in repo.items() if key not in ("snapshots", "activity", "pr_points")}
                     for repo in comparison["repositories"]]
-    return {"overview": True, "mode": comparison["mode"], "labels": comparison["labels"],
+    return {"overview": True, "mode": comparison["mode"], "bounds": comparison["bounds"],
             "repositories": repositories, "unique_authors": len(comparison["authors"]),
             "shared_authors": sum(author["repositories"] > 1 for author in comparison["authors"])}
 

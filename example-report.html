@@ -67,7 +67,7 @@ a { color:var(--accent); }
 <header><nav class="page-nav" aria-label="Batch reports" id="repo-nav" hidden><a id="overview-link" hidden>← Report overview</a><a id="back-link" hidden>Repository comparison</a></nav><div class="eyebrow">Git repository report</div><h1 id="name"></h1><p id="scope" class="muted"></p><p id="shallow" class="warning" hidden></p></header>
 <section aria-labelledby="overview"><h2 id="overview">At a glance</h2><dl class="stats" id="repo-stats"></dl><p id="coverage" class="muted"></p></section>
 <section aria-labelledby="project-heading"><h2 id="project-heading">Project types</h2><p class="muted">Inferred from files in the latest snapshot. A repository can match more than one type.</p><div id="projects" class="project-grid"></div></section>
-<section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">End-of-period snapshots on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
+<section aria-labelledby="size-heading"><h2 id="size-heading">Repository size</h2><p class="muted">Snapshots at the first and last commit dates and at each calendar boundary in between, on the selected ref’s first-parent history.</p><div class="controls"><label for="size-metric">Metric</label><select id="size-metric"><option value="lines">Physical lines</option><option value="files">Tracked files</option></select></div><div id="size-chart"></div></section>
 <section id="language-trends" aria-labelledby="types-heading">
 <h2 id="types-heading">Languages and file types over time</h2>
 <p class="muted">The default shows every type that ranked in the top five in any snapshot, even if it later disappeared. Rankings use the selected metric. Pick a type to overlay a second one, or switch to “% of own peak” to compare shapes.</p>
@@ -76,9 +76,9 @@ a { color:var(--accent); }
 <div id="type-chart" aria-live="polite"></div><div id="type-peaks"></div>
 <details><summary>All types in the latest snapshot</summary><div id="type-table"></div></details><details><summary>Period values for plotted types (absolute counts)</summary><div id="type-history"></div></details>
 </section>
-<section aria-labelledby="activity-heading"><h2 id="activity-heading">Commit activity</h2><p class="muted">Includes all commits reachable from the selected ref. Authors are grouped by email after Git applies <code>.mailmap</code>.</p><div class="controls"><label for="activity-metric">Metric</label><select id="activity-metric"><option value="commits">Commits and merge commits</option><option value="contributors">Active contributors</option></select></div><div id="activity-chart"></div><details open><summary id="author-summary">Contributors</summary><div id="authors"></div></details></section>
+<section aria-labelledby="activity-heading"><h2 id="activity-heading">Commit activity</h2><p class="muted">Includes all commits reachable from the selected ref. Points show counts for the period starting at that date. Authors are grouped by email after Git applies <code>.mailmap</code>.</p><div class="controls"><label for="activity-metric">Metric</label><select id="activity-metric"><option value="commits">Commits and merge commits</option><option value="contributors">Active contributors</option></select></div><div id="activity-chart"></div><details open><summary id="author-summary">Contributors</summary><div id="authors"></div></details></section>
 <section aria-labelledby="pr-heading"><h2 id="pr-heading">Pull requests</h2><div id="prs"></div></section>
-<section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot and activity data</summary><div id="period-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Periods use UTC committer dates and calendar boundaries (weeks start Monday). The first and last periods can be partial. A snapshot takes the furthest commit along the first-parent chain dated before the next period starts. Periods before any qualifying snapshot show a gap; periods without a change carry the last snapshot forward.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
+<section aria-labelledby="period-heading"><h2 id="period-heading">Period data and methodology</h2><details><summary>Snapshot data</summary><div id="period-table"></div></details><details><summary>Activity periods</summary><div id="activity-table"></div></details><details open><summary>How metrics are counted</summary><p class="muted">Dates use UTC. In between the first and last days, size checkpoints show the state at the start of the day: January 1 for years; January 1, April 1, July 1, and October 1 for quarters; the first of each month; or Monday for weeks. The first point includes the first day; the last point shows the selected commit. Before any qualifying first-parent snapshot, the chart shows a gap. Activity counts events within each interval; the first and last intervals may be partial.</p><p class="muted">Physical lines include blanks, comments and a final line without a newline. Source lines count only recognized programming and markup/style source types. Tracked regular files include binary and large files, but neither contributes lines. Binary detection looks for a PDF header or a NUL in the first 8 KiB. Symlinks and submodules are counted separately, not followed. Untracked files are not included. Tracked generated, vendored and lock files are included in size metrics.</p></details></section>
 </div>
 <div id="overview-view" hidden>
 <header><div class="eyebrow">Git repository reports</div><h1>Repository reports overview</h1><p id="overview-scope" class="muted"></p><nav class="page-nav" aria-label="Comparison views"><a href="comparison.html">Full comparison</a><a href="comparison.html#author-comparison">Compare authors</a><a href="comparison.html#pr-comparison">Compare pull requests</a></nav></header>
@@ -88,7 +88,7 @@ a { color:var(--accent); }
 <div id="comparison-view" hidden>
 <header><nav class="page-nav" aria-label="Report sections"><a href="index.html">← Report overview</a><a href="#compare-trends-heading">Repository trends</a><a href="#author-comparison">Authors</a><a href="#pr-comparison">Pull requests</a></nav><div class="eyebrow">Git repository reports</div><h1>Repository comparison</h1><p id="comparison-scope" class="muted"></p></header>
 <section aria-labelledby="compare-summary-heading"><h2 id="compare-summary-heading">Repositories at a glance</h2><p class="muted">Size is measured at each repository’s latest snapshot. Commit and contributor totals cover each repository’s available history. PRs cover the entire repository when fetched, independent of the selected ref.</p><div id="compare-summary"></div></section>
-<section aria-labelledby="compare-trends-heading"><h2 id="compare-trends-heading">Compare trends</h2><p class="muted">Repositories share a UTC calendar. Points outside a repository’s available history are blank; the first and last periods can be partial.</p>
+<section aria-labelledby="compare-trends-heading"><h2 id="compare-trends-heading">Compare trends</h2><p class="muted">The horizontal axis is proportional to elapsed UTC time. Each repo has its own first and last size checkpoints. Its line stops outside its history. Activity points show counts for the period starting on the plotted date; first and last periods may be partial.</p>
 <fieldset class="repo-filter" id="repo-filter"><legend>Show repositories</legend></fieldset>
 <div class="controls"><label for="compare-metric">Metric</label><select id="compare-metric"><option value="source_lines">Source lines</option><option value="lines">All text lines</option><option value="files">Tracked files</option><option value="commits">Commits</option><option value="merges">Merge commits</option><option value="contributors">Active contributors</option><option value="type-lines">Lines by file type</option><option value="type-files">Files by file type</option></select><span id="compare-type-control" hidden><label for="compare-type">Type</label><select id="compare-type"></select></span></div>
 <div id="compare-chart" aria-live="polite"></div><details><summary>Period values</summary><div id="compare-periods"></div></details></section>
@@ -99,7 +99,7 @@ a { color:var(--accent); }
 <div id="pr-controls" hidden><fieldset id="pr-repo-filter" class="repo-filter"><legend>Show repositories</legend></fieldset><div class="controls"><label for="pr-metric">PR trend</label><select id="pr-metric"><option value="opened">Opened</option><option value="merged">Merged</option></select></div></div><div id="compare-pr-chart"></div><details id="compare-pr-details" hidden><summary>Period values</summary><div id="compare-pr-periods"></div></details></section>
 </div>
 </main>
-<script type="application/json" id="report-data">{"name":"example-repository","ref":"HEAD","head":"3f93f548c2469c7ff07b093bb4ad5e593d97a0b3","first":"2024-01-05","last":"2024-05-04","mode":"monthly","shallow":false,"max_blob_mib":5,"commits":4,"merges":1,"contributors":2,"authors":[{"name":"Alice Example","commits":3},{"name":"Bob Example","commits":1}],"projects":[{"kind":"Backend","evidence":["package.json (express)"]},{"kind":"Web","evidence":["package.json (react-dom)"]}],"snapshots":[{"label":"2024-01","start":"2024-01-01","snapshot":"57c6b091ba224deb09054b2413dd7799f1950180","snapshot_date":"2024-01-05","files":4,"lines":5,"source_lines":4,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1}},"commits":1,"merges":0,"contributors":1},{"label":"2024-02","start":"2024-02-01","snapshot":"57c6b091ba224deb09054b2413dd7799f1950180","snapshot_date":"2024-01-05","files":4,"lines":5,"source_lines":4,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1}},"commits":1,"merges":0,"contributors":1},{"label":"2024-03","start":"2024-03-01","snapshot":"9e540238ab8458a90231bcbfff4a51948170614a","snapshot_date":"2024-03-10","files":6,"lines":8,"source_lines":6,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}},"commits":1,"merges":1,"contributors":1},{"label":"2024-04","start":"2024-04-01","snapshot":"9e540238ab8458a90231bcbfff4a51948170614a","snapshot_date":"2024-03-10","files":6,"lines":8,"source_lines":6,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}},"commits":0,"merges":0,"contributors":0},{"label":"2024-05","start":"2024-05-01","snapshot":"3f93f548c2469c7ff07b093bb4ad5e593d97a0b3","snapshot_date":"2024-05-04","files":5,"lines":5,"source_lines":3,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}},"commits":1,"merges":0,"contributors":1}],"types":["TypeScript","JSON","Other (no extension)","Python",".png","Ruby"],"pull_requests":null,"pr_note":null}</script>
+<script type="application/json" id="report-data">{"name":"example-repository","ref":"HEAD","head":"3f93f548c2469c7ff07b093bb4ad5e593d97a0b3","first":"2024-01-05","last":"2024-05-04","mode":"monthly","shallow":false,"max_blob_mib":5,"commits":4,"merges":1,"contributors":2,"authors":[{"name":"Alice Example","commits":3},{"name":"Bob Example","commits":1}],"projects":[{"kind":"Backend","evidence":["package.json (express)"]},{"kind":"Web","evidence":["package.json (react-dom)"]}],"snapshots":[{"label":"2024-01-05","snapshot":"57c6b091ba224deb09054b2413dd7799f1950180","snapshot_date":"2024-01-05","files":4,"lines":5,"source_lines":4,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1}}},{"label":"2024-02-01","snapshot":"57c6b091ba224deb09054b2413dd7799f1950180","snapshot_date":"2024-01-05","files":4,"lines":5,"source_lines":4,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1}}},{"label":"2024-03-01","snapshot":"57c6b091ba224deb09054b2413dd7799f1950180","snapshot_date":"2024-01-05","files":4,"lines":5,"source_lines":4,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1}}},{"label":"2024-04-01","snapshot":"9e540238ab8458a90231bcbfff4a51948170614a","snapshot_date":"2024-03-10","files":6,"lines":8,"source_lines":6,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}}},{"label":"2024-05-01","snapshot":"9e540238ab8458a90231bcbfff4a51948170614a","snapshot_date":"2024-03-10","files":6,"lines":8,"source_lines":6,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":3},"Ruby":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}}},{"label":"2024-05-04","snapshot":"3f93f548c2469c7ff07b093bb4ad5e593d97a0b3","snapshot_date":"2024-05-04","files":5,"lines":5,"source_lines":3,"binary":1,"oversized":0,"symlinks":1,"submodules":0,"types":{"Other (no extension)":{"files":1,"lines":1},".png":{"files":1,"lines":0},"TypeScript":{"files":1,"lines":2},"Python":{"files":1,"lines":1},"JSON":{"files":1,"lines":1}}}],"activity":[{"label":"2024-01","start":"2024-01-05","end":"2024-01-31","partial":true,"commits":1,"merges":0,"contributors":1},{"label":"2024-02","start":"2024-02-01","end":"2024-02-29","partial":false,"commits":1,"merges":0,"contributors":1},{"label":"2024-03","start":"2024-03-01","end":"2024-03-31","partial":false,"commits":1,"merges":1,"contributors":1},{"label":"2024-04","start":"2024-04-01","end":"2024-04-30","partial":false,"commits":0,"merges":0,"contributors":0},{"label":"2024-05","start":"2024-05-01","end":"2024-05-04","partial":true,"commits":1,"merges":0,"contributors":1}],"types":["TypeScript","JSON","Other (no extension)","Python",".png","Ruby"],"pull_requests":null,"pr_note":null}</script>
 <script>
 'use strict';
 const data = JSON.parse(document.getElementById('report-data').textContent);
@@ -155,7 +155,8 @@ function table(root, headings, rows) {
     });
   }
 }
-function graph(root, labels, series, description, {format = fmt, minMax = 0} = {}) {
+const periodRange = p => `${p.start} to ${p.end}${p.partial ? ' (partial)' : ''}`;
+function graph(root, labels, series, description, {format = fmt, minMax = 0, bounds = [labels[0], labels.at(-1)]} = {}) {
   root.replaceChildren();
   if (!labels.length || !series.some(s => s.values.some(v => v != null))) {
     el('p', 'No data available.', root).className = 'muted'; return;
@@ -175,7 +176,9 @@ function graph(root, labels, series, description, {format = fmt, minMax = 0} = {
   const magnitude = 10 ** Math.floor(Math.log10(rawStep));
   const step = [1,2,2.5,5,10].map(v => v * magnitude).find(v => v >= rawStep && Number.isInteger(v));
   const maxY = Math.max(step, Math.ceil(max / step) * step);
-  const x = i => left + (labels.length === 1 ? width / 2 : i / (labels.length - 1) * width);
+  const [first, last] = bounds.map(day => Date.parse(day));
+  const dateX = day => left + (first === last ? width / 2 : (Date.parse(day) - first) / (last - first) * width);
+  const x = i => dateX(labels[i]);
   const y = v => bottom - v / maxY * height;
   const axes = svgEl('g', {'aria-hidden':'true'}, svg);
   for (let tick = 0; tick <= maxY; tick += step) {
@@ -183,18 +186,23 @@ function graph(root, labels, series, description, {format = fmt, minMax = 0} = {
     const tickText = format !== fmt ? format(tick) : new Intl.NumberFormat(undefined, {notation:tick >= 1e5 ? 'compact' : 'standard'}).format(tick);
     svgEl('text', {x:left-8,y:y(tick)+4,'text-anchor':'end'}, axes).textContent = tickText;
   }
-  const labelCount = Math.min(7, labels.length);
-  for (let j = 0; j < labelCount; j++) {
-    const i = labelCount === 1 ? 0 : Math.round(j * (labels.length - 1) / (labelCount - 1));
-    const anchor = labelCount === 1 ? 'middle' : j === 0 ? 'start' : j === labelCount - 1 ? 'end' : 'middle';
-    svgEl('text', {x:x(i),y:bottom+24,'text-anchor':anchor}, axes).textContent = labels[i];
+  const ticks = [...new Set([bounds[0], ...labels, bounds[1]])].sort();
+  const axisLabels = [ticks[0]];
+  for (const day of ticks.slice(1,-1)) {
+    if (dateX(day) - dateX(axisLabels.at(-1)) >= width / 6 && dateX(ticks.at(-1)) - dateX(day) >= width / 6) axisLabels.push(day);
   }
+  if (ticks.length > 1) axisLabels.push(ticks.at(-1));
+  axisLabels.forEach((day,i) => {
+    const anchor = axisLabels.length === 1 ? 'middle' : i === 0 ? 'start' : i === axisLabels.length - 1 ? 'end' : 'middle';
+    svgEl('text', {x:dateX(day),y:bottom+24,'text-anchor':anchor}, axes).textContent = day;
+  });
   series.forEach((s,index) => {
     const style = s.style ?? index;
     const group = svgEl('g', {stroke:seriesColor(style),fill:seriesColor(style)}, svg);
     let path = '', prior = false;
     s.values.forEach((v,i) => {
-      if (v == null) { prior = false; return; }
+      if (v === undefined) return; // A checkpoint belonging only to another series.
+      if (v === null) { prior = false; return; }
       path += `${prior ? 'L' : 'M'}${x(i).toFixed(2)},${y(v).toFixed(2)} `;
       prior = true;
     });
@@ -203,7 +211,7 @@ function graph(root, labels, series, description, {format = fmt, minMax = 0} = {
       if (v == null) return;
       const radius = labels.length <= 120 || (s.values[i - 1] == null && s.values[i + 1] == null) ? 2.8 : 1;
       const marker = svgEl('circle', {cx:x(i),cy:y(v),r:radius}, group);
-      svgEl('title', {}, marker).textContent = `${labels[i]} · ${s.label}: ${format(v)}`;
+      svgEl('title', {}, marker).textContent = `${s.details?.[i] ?? labels[i]} · ${s.label}: ${format(v)}`;
     });
   });
 }
@@ -348,9 +356,10 @@ function buildType() {
 }
 function buildActivity() {
   const contributors = byId('activity-metric').value === 'contributors';
-  const series = contributors ? [{label:'Active contributors',values:points.map(p => p.contributors)}]
-    : [{label:'Commits',values:points.map(p => p.commits)},{label:'Merge commits',values:points.map(p => p.merges)}];
-  graph(byId('activity-chart'), labels, series, `${data.mode} Git activity`);
+  const activity = data.activity;
+  const keys = contributors ? [['Active contributors','contributors']] : [['Commits','commits'],['Merge commits','merges']];
+  const series = keys.map(([label,key]) => ({label, values:activity.map(p => p[key]), details:activity.map(periodRange)}));
+  graph(byId('activity-chart'), activity.map(p => p.start), series, `${data.mode} Git activity`, {bounds:[data.first,data.last]});
 }
 byId('size-metric').addEventListener('change', buildSize);
 for (const control of [typeMetric, typeSelect, overlay, typeScale]) control.addEventListener('change', buildType);
@@ -359,8 +368,10 @@ buildSize(); buildType(); buildActivity();
 table(byId('type-table'), ['Type',numberColumn('Tracked files'),numberColumn('Physical lines')], data.types.filter(kind => latest.types[kind]).map(kind => [kind, latest.types[kind].files, latest.types[kind].lines]));
 text('author-summary', `${fmt(data.contributors)} contributors`);
 table(byId('authors'), ['Author',numberColumn('Commits')], data.authors.map(author => [author.name, author.commits]));
-table(byId('period-table'), ['Period','Snapshot',...['Files','Source lines','All text lines','Commits','Merges','Active contributors'].map(numberColumn)],
-      points.map(p => [p.label, p.snapshot ? `${p.snapshot.slice(0,12)} · ${p.snapshot_date}` : null, p.files, p.source_lines, p.lines, p.commits, p.merges, p.contributors]));
+table(byId('period-table'), ['Checkpoint (UTC)','Snapshot',...['Files','Source lines','All text lines'].map(numberColumn)],
+      points.map(p => [p.label, p.snapshot ? `${p.snapshot.slice(0,12)} · ${p.snapshot_date}` : null, p.files, p.source_lines, p.lines]));
+table(byId('activity-table'), ['Date range (UTC)',...['Commits','Merges','Active contributors'].map(numberColumn)],
+      data.activity.map(p => [periodRange(p), p.commits, p.merges, p.contributors]));
 
 const pr = data.pull_requests, prRoot = byId('prs');
 if (!pr) el('p', data.pr_note || 'Not requested. Run with --github-prs to fetch GitHub pull requests.', prRoot).className = 'muted';
@@ -368,8 +379,12 @@ else {
   el('p', `${pr.host} · ${pr.repo} · All PRs visible to GitHub CLI credentials, not just those targeting the selected ref.`, prRoot).className = 'muted';
   const prStats = el('dl', null, prRoot); prStats.className = 'stats';
   stats(prStats, [['Pull requests',pr.total],['Merged',pr.merged],['Open',pr.open]]);
-  graph(el('div', null, prRoot), pr.points.map(p => p.label), [
-    {label:'Opened',values:pr.points.map(p => p.opened)},{label:'Merged',values:pr.points.map(p => p.merged)}], `${data.mode} GitHub pull request activity`);
+  if (pr.points.length) {
+    const details = pr.points.map(periodRange);
+    graph(el('div', null, prRoot), pr.points.map(p => p.start), [
+      {label:'Opened',values:pr.points.map(p => p.opened),details},{label:'Merged',values:pr.points.map(p => p.merged),details}],
+      `${data.mode} GitHub pull request activity`, {bounds:[pr.points[0].start,pr.points.at(-1).end]});
+  }
   const detail = el('details', null, prRoot); el('summary', '10 most recently opened pull requests', detail);
   table(el('div', null, detail), ['Pull request','State','Opened (UTC)'], pr.recent.map(row => {
     const a = el('a', `#${row.number} ${row.title}`);
@@ -385,7 +400,7 @@ function repositoryLink(repo) {
   return link;
 }
 function batchScope() {
-  return `${data.repositories.length} repositories · ${data.mode} periods · ${data.labels[0]} to ${data.labels.at(-1)}`;
+  return `${data.repositories.length} repositories · ${data.mode} periods · ${data.bounds[0]} to ${data.bounds[1]}`;
 }
 function repoSummary(root) {
   const hasPrs = data.repositories.some(repo => repo.prs != null);
@@ -433,24 +448,28 @@ function showComparison() {
   for (const kind of data.types) el('option', kind, type).value = kind;
   for (const option of metric.options) if (option.value.startsWith('type-')) option.disabled = !data.types.length;
   const filters = addRepoFilters(byId('repo-filter'), data.repositories, redraw);
-  function value(repo, label) {
-    const point = repo.snapshots[label];
-    if (!point) return null;
-    if (!metric.value.startsWith('type-')) return point[metric.value] ?? null;
-    if (!point.types) return null;
-    const key = metric.value === 'type-lines' ? 'lines' : 'files';
-    return point.types[type.value]?.[key] ?? 0;
-  }
   function redraw() {
     const byType = metric.value.startsWith('type-');
+    const activity = ['commits','merges','contributors'].includes(metric.value);
+    const labels = activity ? data.activity_labels : data.labels;
     byId('compare-type-control').hidden = !byType;
-    const series = data.repositories.flatMap((repo,i) => filters[i].checked ? [{
-      label:repo.label, style:i, values:data.labels.map(label => value(repo, label))
-    }] : []);
+    function value(point) {
+      if (!point) return undefined;
+      if (!byType) return point[metric.value] ?? null;
+      if (!point.types) return null;
+      const key = metric.value === 'type-lines' ? 'lines' : 'files';
+      return point.types[type.value]?.[key] ?? 0;
+    }
+    const series = data.repositories.flatMap((repo,i) => {
+      if (!filters[i].checked) return [];
+      const points = labels.map(day => (activity ? repo.activity : repo.snapshots)[day]);
+      return [{label:repo.label, style:i, values:points.map(value),
+               details:activity ? points.map(point => point && periodRange(point)) : null}];
+    });
     const description = `${metric.selectedOptions[0].textContent}${byType ? ': ' + type.value : ''} by repository`;
-    graph(byId('compare-chart'), data.labels, series, description);
-    table(byId('compare-periods'), ['Period', ...series.map(s => numberColumn(s.label))],
-          series.length ? data.labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
+    graph(byId('compare-chart'), labels, series, description, {bounds:data.bounds});
+    table(byId('compare-periods'), [activity ? 'Period start (UTC)' : 'Checkpoint (UTC)', ...series.map(s => numberColumn(s.label))],
+          series.length ? labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
   }
   metric.addEventListener('change', redraw);
   type.addEventListener('change', redraw);
@@ -508,10 +527,14 @@ function buildPrComparison() {
   const metric = byId('pr-metric');
   const filters = addRepoFilters(byId('pr-repo-filter'), repositories, redraw);
   function redraw() {
-    const series = repositories.flatMap((repo,i) => filters[i].checked ? [{label:repo.label,
-      style:data.repositories.indexOf(repo), values:data.pr_labels.map(label => repo.pr_points[label]?.[metric.value] ?? null)}] : []);
-    graph(byId('compare-pr-chart'), data.pr_labels, series, `Pull requests ${metric.value} by repository`);
-    table(byId('compare-pr-periods'), ['Period', ...series.map(s => numberColumn(s.label))],
+    const series = repositories.flatMap((repo,i) => {
+      if (!filters[i].checked) return [];
+      const points = data.pr_labels.map(day => repo.pr_points[day]);
+      return [{label:repo.label, style:data.repositories.indexOf(repo), values:points.map(p => p?.[metric.value]),
+               details:points.map(p => p && periodRange(p))}];
+    });
+    graph(byId('compare-pr-chart'), data.pr_labels, series, `Pull requests ${metric.value} by repository`, {bounds:[data.pr_labels[0],data.pr_end]});
+    table(byId('compare-pr-periods'), ['Period start (UTC)', ...series.map(s => numberColumn(s.label))],
           series.length ? data.pr_labels.map((label,i) => [label, ...series.map(s => s.values[i])]) : []);
   }
   metric.addEventListener('change', redraw);

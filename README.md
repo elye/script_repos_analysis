@@ -42,7 +42,7 @@ All reports in a batch use the same period size. With `auto`, the script uses th
 | Over 9 and up to 18 calendar months | Quarterly |
 | Over 18 calendar months | Yearly |
 
-Use `-g weekly`, `-g monthly`, `-g quarterly` or `-g yearly` to override. All periods use UTC committer dates and calendar boundaries. Weeks start Monday; the first and last periods can be partial. The report stops at the last available commit, not today.
+Use `-g weekly`, `-g monthly`, `-g quarterly` or `-g yearly` to override. All Git dates are UTC committer dates. Size checkpoints fall on the first and last reachable commit dates, plus the calendar starts between them: Monday, the first of the month, January 1 / April 1 / July 1 / October 1, or January 1. The x-axis is proportional to elapsed time. Each repository line starts and stops at its own available data on the shared comparison axis. Commit and PR activity counts still use calendar periods; the first and last periods can be partial.
 
 ### Pull requests (optional)
 
@@ -56,7 +56,7 @@ Requires the GitHub CLI (`gh`) with existing access on GitHub.com or the GitHub 
 
 ## What the report counts
 
-- **Repository size:** tracked regular files and physical lines at the end of each period on the selected ref’s first-parent history. Files from a feature branch appear in the size charts once merged. Periods without a new snapshot carry the previous one forward.
+- **Repository size:** tracked regular files and physical lines on the selected ref’s first-parent history. Intermediate checkpoints use the latest state before 00:00 UTC on the boundary date. The first point includes the first day; the final point is the selected commit. Files from a feature branch appear once merged. Checkpoints without a new snapshot carry the previous one forward; dates before a first-parent snapshot are blank.
 - **File types:** common extensions and special filenames map to a language or file type. Other files are grouped by their extension, or by having no extension. By default, the chart shows every type that made the top five in at least one sampled period, using the chosen metric. It plots their full history, including zero after a type disappears. The table shows how many snapshots each type ranked in. Toggle series to focus on fewer types, or switch to latest size, peak size, or the largest absolute declines. You can also pick any type and overlay another, or view each as a percentage of its own peak. A type added and removed between sampled snapshots may not appear.
 - **Lines:** line counts include comments, blanks and a final line without a trailing newline. “Source lines” count recognized source types only; “All text lines” also include text such as Markdown, JSON and YAML. Git-tracked generated, vendored and lock files are included. Files with a PDF header or a NUL in their first 8 KiB are treated as binary. This includes many UTF-16 files. Binary files and blobs over `--max-blob-mib` (default 5 MiB) count as files but not as lines. Symlinks and submodules are counted separately and not followed.
 - **Activity:** all commits reachable from the selected ref, including commits on merged branches. Merge commits are a subset of those commits, not a PR count. Git applies its normal `.mailmap` rules to author names and emails; the report groups authors by normalized email and displays names and counts, not emails.
